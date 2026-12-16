@@ -13,6 +13,7 @@ import com.whisk.security.WhiskVaultKeyStore
         Index(value = ["typeId"]),
         Index(value = ["isPinned"]),
         Index(value = ["deletedAt"]),
+        Index(value = ["vaultId"]),
     ],
 )
 data class NoteEntity(

@@ -122,9 +122,8 @@ class P2PCollaborationManager(
 
                     override fun onServiceResolved(resolvedInfo: NsdServiceInfo) {
                         val host = resolvedInfo.host.hostAddress ?: return
-                        val remoteDeviceId = resolvedInfo.attributes["deviceId"]?.toString(Charsets.UTF_8)
                         val peer = P2PPeer(
-                            id = remoteDeviceId?.takeIf { it.isNotBlank() } ?: resolvedInfo.serviceName,
+                            id = resolvedInfo.serviceName,
                             name = resolvedInfo.serviceName,
                             hostAddress = host,
                             port = resolvedInfo.port
@@ -164,11 +163,9 @@ class P2PCollaborationManager(
                 localPort = serverSocket!!.localPort
 
                 val serviceInfo = NsdServiceInfo().apply {
-                    serviceName = "Whisk-${deviceName.take(12)}"
+                    serviceName = "Whisk-${UUID.randomUUID().toString().take(8)}"
                     serviceType = this@P2PCollaborationManager.serviceType
                     port = localPort
-                    setAttribute("deviceId", deviceId.toByteArray(Charsets.UTF_8))
-                    setAttribute("deviceName", deviceName.take(64).toByteArray(Charsets.UTF_8))
                 }
 
                 nsdManager?.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, registrationListener)

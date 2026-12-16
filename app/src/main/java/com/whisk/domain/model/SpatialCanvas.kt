@@ -30,10 +30,55 @@ data class CanvasConnection(
 )
 
 @Serializable
+data class CanvasPoint(val x: Float, val y: Float)
+
+@Serializable
+sealed class CanvasDrawingElement {
+    @Serializable
+    data class FreehandStroke(
+        val points: List<CanvasPoint>,
+        val colorArgb: Long,
+        val strokeWidth: Float,
+        val isHighlighter: Boolean = false,
+    ) : CanvasDrawingElement()
+
+    @Serializable
+    data class Rectangle(
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+        val colorArgb: Long,
+        val strokeWidth: Float,
+        val isFilled: Boolean = false,
+    ) : CanvasDrawingElement()
+
+    @Serializable
+    data class Ellipse(
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+        val colorArgb: Long,
+        val strokeWidth: Float,
+        val isFilled: Boolean = false,
+    ) : CanvasDrawingElement()
+
+    @Serializable
+    data class Arrow(
+        val start: CanvasPoint,
+        val end: CanvasPoint,
+        val colorArgb: Long,
+        val strokeWidth: Float,
+    ) : CanvasDrawingElement()
+}
+
+@Serializable
 data class SpatialCanvas(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val cards: List<CanvasCard> = emptyList(),
     val connections: List<CanvasConnection> = emptyList(),
+    val drawings: List<CanvasDrawingElement> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

@@ -58,9 +58,9 @@ class NotesRepository(
     val trashedNotes: Flow<List<Note>> = activeVaultId.flatMapLatest { noteDao.getTrashedNotesByVaultId(it) }
         .map { entities -> entities.map { it.toDomain() } }
 
-    val folders: Flow<List<Folder>> = folderDao.getAllFolders().map { entities ->
-        entities.map { (id, name, parentId) -> Folder(id = id, name = name, parentId = parentId) }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val folders: Flow<List<Folder>> = activeVaultId.flatMapLatest { folderDao.getAllFoldersByVaultId(it) }
+        .map { entities -> entities.map { (id, name, parentId) -> Folder(id = id, name = name, parentId = parentId) } }
 
     val allTasks: Flow<List<TaskItem>> = taskDao.getAllTasks().map { entities ->
         entities.map { it.toDomain() }

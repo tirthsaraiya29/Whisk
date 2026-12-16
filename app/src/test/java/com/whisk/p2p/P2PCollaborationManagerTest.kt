@@ -4,7 +4,6 @@ import android.content.ContextWrapper
 import com.whisk.DummyWhiskDatabase
 import com.whisk.data.repository.NotesRepository
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class P2PCollaborationManagerTest {

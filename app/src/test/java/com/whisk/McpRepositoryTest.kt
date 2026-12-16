@@ -49,7 +49,6 @@ class McpRepositoryTest {
 
     @Test
     fun testPendingApprovalObservableStateBeforeUiSubscription() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-        val repository = McpRepository()
         val endpoint = McpRepository.BUILTIN_HUB_URL
         val repository = McpRepository(mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub())
         assertTrue(repository.connectAndDiscoverTools(endpoint))

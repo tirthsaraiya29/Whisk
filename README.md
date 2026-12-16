@@ -8,7 +8,7 @@
 [![Android SDK](https://img.shields.io/badge/Android-SDK_37-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![AGP](https://img.shields.io/badge/AGP-9.5.1-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-384d_MiniLM-005CED?style=flat-square)](https://onnxruntime.ai)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL_3.0-blue.svg?style=flat-square)](https://github.com/tirthsaraiya29/Whisk/blob/main/LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat-square)](https://github.com/tirthsaraiya29/Whisk/blob/main/LICENSE)
 
 <p style="text-align: center;">
   <b>Whisk</b> is a high-performance, offline-first personal knowledge management (PKM) system and developer suite built natively for Android in Kotlin and Jetpack Compose. It bridges the gap between mobile computing and developer tooling by integrating bidirectional wikilinks, interactive 2D knowledge graphs, infinite spatial canvases, an MCP client, and zero-latency on-device semantic vector search via pretrained ONNX embedding models and LiteRT-LM.
@@ -51,6 +51,14 @@
 - **Independent Persistence**: Card coordinates are saved locally in Room without altering underlying note contents.
 
 ---
+
+
+### Security and Multi-Vault Boundaries
+- **Vault-scoped note access**: Repository search, retrieval, task listings, folders, canvases, and RAG retrieval are constrained to the active vault.
+- **Locked-note handling**: Locked content remains ciphertext during ordinary database reads and is revealed only after a biometric prompt authorizes the Android Keystore key.
+- **MCP authorization**: Write-capable tools require approval unless the exact server/tool pair has been explicitly trusted. Server trust alone never authorizes tool execution.
+- **Vault credentials**: Vault passwords are stored as salted PBKDF2 verifiers; legacy plaintext credential fields are migrated and discarded.
+- **Database recovery**: Explicit Room migrations are used instead of destructive downgrade fallback.
 
 ## On-Device Semantic Vector Search & Hybrid RAG
 
@@ -120,7 +128,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## License
 
-Whisk is open-source software licensed under the [GPL-3.0 License](LICENSE).
+Whisk is open-source software licensed under the [Apache License 2.0](LICENSE).
 
 ---
 

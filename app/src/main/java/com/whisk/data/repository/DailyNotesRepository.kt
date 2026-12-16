@@ -13,8 +13,12 @@ import com.whisk.domain.model.ActivityEvent
 import com.whisk.domain.model.ActivityType
 import com.whisk.domain.model.Note
 import com.whisk.domain.model.TaskItem
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,6 +31,7 @@ class DailyNotesRepository(
     private val activityEventDao: ActivityEventDao,
     private val noteDao: NoteDao,
     private val taskDao: TaskDao,
+    private val activeVaultId: Flow<String> = flowOf("vault_personal"),
 ) {
 
     val defaultTemplate = """
@@ -52,28 +57,25 @@ class DailyNotesRepository(
         dateKey: String = getTodayDateKey(),
         templateMarkdown: String = defaultTemplate,
     ): Note {
-        // 1. Check if canonical daily note exists for dateKey
-        val existingNote = dailyNoteDao.getNoteForDateKey(dateKey)
-        if (existingNote != null) {
-            return existingNote.toDomain()
-        }
+        val vaultId = activeVaultId.first()
+        require(vaultId != "__vault_locked__") { "Cannot access daily notes while the vault is locked" }
 
-        // 2. Atomic creation of new Daily Note
+        val existingNote = dailyNoteDao.getNoteForDateKey(dateKey, vaultId)
+        if (existingNote != null) return existingNote.toDomain()
+
         return database.withTransaction {
-            val doubleCheck = dailyNoteDao.getNoteForDateKey(dateKey)
-            if (doubleCheck != null) {
-                return@withTransaction doubleCheck.toDomain()
-            }
+            val doubleCheck = dailyNoteDao.getNoteForDateKey(dateKey, vaultId)
+            if (doubleCheck != null) return@withTransaction doubleCheck.toDomain()
 
-            val newNoteId = "daily_note_$dateKey"
+            val newNoteId = "daily_note_${vaultId}_$dateKey"
             val title = formatDailyNoteTitle(dateKey)
-
+            val now = System.currentTimeMillis()
             val noteEntity = NoteEntity(
                 id = newNoteId,
                 title = title,
                 body = templateMarkdown,
-                createdAt = System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis(),
+                createdAt = now,
+                updatedAt = now,
                 folder = "DAILY",
                 tags = "daily-note",
                 isFavorite = false,
@@ -83,17 +85,18 @@ class DailyNotesRepository(
                 aliases = dateKey,
                 status = "DONE",
                 typeId = "note",
+                vaultId = vaultId,
             )
             noteDao.insertNote(noteEntity)
-
-            val metadata = DailyNoteMetadataEntity(
-                noteId = newNoteId,
-                dateKey = dateKey,
-                timezone = TimeZone.getDefault().id,
-                createdAt = System.currentTimeMillis(),
+            dailyNoteDao.insertDailyNoteMetadata(
+                DailyNoteMetadataEntity(
+                    noteId = newNoteId,
+                    dateKey = dateKey,
+                    timezone = TimeZone.getDefault().id,
+                    createdAt = now,
+                    vaultId = vaultId,
+                ),
             )
-            dailyNoteDao.insertDailyNoteMetadata(metadata)
-
             logActivity(
                 eventType = ActivityType.NOTE_CREATED,
                 dateKey = dateKey,
@@ -101,24 +104,29 @@ class DailyNotesRepository(
                 relatedObjectTitle = title,
                 metadata = "Created canonical daily note for $dateKey",
             )
-
             noteEntity.toDomain()
         }
     }
 
-    fun observeDailyNote(dateKey: String): Flow<Note?> {
-        return dailyNoteDao.observeNoteForDateKey(dateKey).map { it?.toDomain() }
-    }
-
-    fun getDailyActivityEvents(dateKey: String): Flow<List<ActivityEvent>> {
-        return activityEventDao.getEventsForDate(dateKey).map { entities ->
-            entities.map { it.toDomain() }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeDailyNote(dateKey: String): Flow<Note?> =
+        activeVaultId.flatMapLatest { vaultId ->
+            if (vaultId == "__vault_locked__") flowOf(null)
+            else dailyNoteDao.observeNoteForDateKey(dateKey, vaultId).map { it?.toDomain() }
         }
-    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun getDailyActivityEvents(dateKey: String): Flow<List<ActivityEvent>> =
+        activeVaultId.flatMapLatest { vaultId ->
+            if (vaultId == "__vault_locked__") flowOf(emptyList())
+            else activityEventDao.getEventsForDateAndVault(dateKey, vaultId)
+                .map { entities -> entities.map { it.toDomain() } }
+        }
 
     suspend fun getDailyTasks(): List<TaskItem> {
-        val allTasks = taskDao.getAllTasksDirect()
-        return allTasks.map { it.toDomain() }
+        val vaultId = activeVaultId.first()
+        if (vaultId == "__vault_locked__") return emptyList()
+        return taskDao.getAllTasksByVaultId(vaultId).first().map { it.toDomain() }
     }
 
     suspend fun logActivity(
@@ -128,16 +136,21 @@ class DailyNotesRepository(
         relatedObjectTitle: String? = null,
         metadata: String? = null,
     ) {
-        val event = ActivityEventEntity(
-            id = UUID.randomUUID().toString(),
-            eventType = eventType.name,
-            timestamp = System.currentTimeMillis(),
-            dateKey = dateKey,
-            relatedObjectId = relatedObjectId,
-            relatedObjectTitle = relatedObjectTitle,
-            metadata = metadata,
+        val vaultId = activeVaultId.first()
+        if (vaultId == "__vault_locked__") return
+        if (relatedObjectId != null && noteDao.getNoteByIdInVault(relatedObjectId, vaultId) == null) return
+
+        activityEventDao.insertEvent(
+            ActivityEventEntity(
+                id = UUID.randomUUID().toString(),
+                eventType = eventType.name,
+                timestamp = System.currentTimeMillis(),
+                dateKey = dateKey,
+                relatedObjectId = relatedObjectId,
+                relatedObjectTitle = relatedObjectTitle,
+                metadata = metadata,
+            ),
         )
-        activityEventDao.insertEvent(event)
     }
 
     private fun formatDailyNoteTitle(dateKey: String): String {

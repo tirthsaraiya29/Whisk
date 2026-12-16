@@ -69,7 +69,6 @@ import com.whisk.canvas.ExcalidrawOverlay
 import com.whisk.domain.model.CanvasCard
 import com.whisk.domain.model.CanvasDrawingElement
 import com.whisk.domain.model.CanvasPoint
-import com.whisk.domain.model.CanvasPoint
 import com.whisk.domain.model.Note
 import com.whisk.ui.components.WhiskTopBar
 

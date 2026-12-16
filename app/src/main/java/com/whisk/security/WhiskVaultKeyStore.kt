@@ -26,6 +26,7 @@ object WhiskVaultKeyStore {
     private const val V2_PREFIX = "WHISK2:"
     private const val IV_SIZE_BYTES = 12
     private const val TAG_SIZE_BITS = 128
+    // Long enough for an active editing session; the UI still requires a fresh prompt to reveal a note.
 
     private fun getSecretKey(alias: String = KEY_ALIAS, requireAuthentication: Boolean = alias == KEY_ALIAS): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -45,10 +46,10 @@ object WhiskVaultKeyStore {
         if (requireAuthentication) {
             builder.setUserAuthenticationRequired(true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                builder.setUserAuthenticationParameters(30, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                builder.setUserAuthenticationParameters(8 * 60 * 60, KeyProperties.AUTH_BIOMETRIC_STRONG)
             } else {
                 @Suppress("DEPRECATION")
-                builder.setUserAuthenticationValidityDurationSeconds(30)
+                builder.setUserAuthenticationValidityDurationSeconds(8 * 60 * 60)
             }
         }
         generator.init(builder.build())

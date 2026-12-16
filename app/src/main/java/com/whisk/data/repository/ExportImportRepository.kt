@@ -476,6 +476,8 @@ class ExportImportRepository(
     }
 
     suspend fun importVaultFromInputStream(inputStream: InputStream, mode: RestoreMode = RestoreMode.MERGE): Int = withContext(Dispatchers.IO) {
+        val targetVaultId = activeVaultIdProvider()
+        require(targetVaultId != "__vault_locked__") { "Cannot import into a locked or unavailable vault" }
         var manifestBytes: ByteArray? = null
         var dataJsonBytes: ByteArray? = null
         var legacyImportCount = 0
@@ -588,7 +590,19 @@ class ExportImportRepository(
 
             database.withTransaction {
                 if (mode == RestoreMode.REPLACE) {
-                    database.clearAllTables()
+                    // Replace only the selected vault. Global table clearing would destroy
+                    // unrelated vaults, their indexes, and their metadata.
+                    database.taskDao().deleteTasksByVaultId(targetVaultId)
+                    database.relationshipDao().deleteRelationshipsByVaultId(targetVaultId)
+                    database.propertyDao().deletePropertyValuesByVaultId(targetVaultId)
+                    database.dailyNoteDao().deleteDailyNotesByVaultId(targetVaultId)
+                    database.activityEventDao().deleteActivityEventsByVaultId(targetVaultId)
+                    database.documentChunkDao().deleteChunksByVaultId(targetVaultId)
+                    database.embeddingVectorDao().deleteVectorsByVaultId(targetVaultId)
+                    database.indexingStateDao().deleteIndexingStatesByVaultId(targetVaultId)
+                    database.noteDao().deleteAllNotesInVault(targetVaultId)
+                    database.folderDao().deleteFoldersByVaultId(targetVaultId)
+                    database.canvasDao().deleteCanvasesByVaultId(targetVaultId)
                 }
 
                 val folderDao = database.folderDao()
@@ -613,7 +627,7 @@ class ExportImportRepository(
                     propertyDao.insertPropertyDefinition(PropertyDefinitionEntity(pd.id, pd.name, pd.type, pd.description, pd.optionsJson, pd.position, pd.isArchived, pd.createdAt, pd.updatedAt))
                 }
                 backupData.folders.forEach { f ->
-                    folderDao.insertFolder(FolderEntity(f.id, f.name, f.parentId, activeVaultIdProvider()))
+                    folderDao.insertFolder(FolderEntity(f.id, f.name, f.parentId, targetVaultId))
                 }
                 backupData.notes.forEach { n ->
                     noteDao.insertNote(
@@ -659,7 +673,7 @@ class ExportImportRepository(
                             connectionsJson = c.connectionsJson,
                             drawingsJson = c.drawingsJson,
                             updatedAt = c.updatedAt,
-                            vaultId = activeVaultIdProvider(),
+                            vaultId = targetVaultId,
                         ),
                     )
                 }

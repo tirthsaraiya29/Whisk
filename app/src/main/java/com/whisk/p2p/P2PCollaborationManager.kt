@@ -316,6 +316,10 @@ class P2PCollaborationManager(
     }
 
     suspend fun syncWithPeer(peer: P2PPeer) = withContext(Dispatchers.IO) {
+        if (!isPeerAuthorized(peer.id)) {
+            _uiState.update { it.copy(isSyncing = false, lastSyncMessage = "Peer is not paired or has been revoked.") }
+            return@withContext
+        }
         _uiState.update { it.copy(isSyncing = true, lastSyncMessage = "Connecting to ${peer.name}...") }
         try {
             val notes = notesRepository.getAllNotesDirect().filter { !it.isLocked }

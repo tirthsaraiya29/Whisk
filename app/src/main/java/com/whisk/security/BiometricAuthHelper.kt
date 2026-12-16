@@ -12,7 +12,7 @@ object BiometricAuthHelper {
     fun promptBiometricAuth(
         context: Context,
         title: String = "Authenticate to unlock secret note",
-        subtitle: String = "Use your fingerprint, face, or device PIN",
+        subtitle: String = "Use your enrolled strong biometric to unlock this note",
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {

@@ -52,9 +52,13 @@ class McpRepositoryTest {
     fun testPendingApprovalObservableStateBeforeUiSubscription() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
         val endpoint = McpRepository.BUILTIN_HUB_URL
         val repository = McpRepository(mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub())
-        assertTrue("Built-in hub should connect", repository.connectAndDiscoverTools(endpoint))
+        val connected = repository.connectAndDiscoverTools(endpoint)
+        println("MCP_TEST connected=$connected endpoint=$endpoint")
+        assertTrue("Built-in hub should connect", connected)
         val toolName = "create_vault_note"
-        assertTrue("Write tools must require approval", repository.requiresApproval(endpoint, toolName))
+        val approvalRequired = repository.requiresApproval(endpoint, toolName)
+        println("MCP_TEST approvalRequired=$approvalRequired tool=$toolName")
+        assertTrue("Write tools must require approval", approvalRequired)
         val argsJson = """{"title":"Security Fix","body":"test"}"""
 
         val invokeDeferred = async {
@@ -63,11 +67,13 @@ class McpRepositoryTest {
         val pendingRequests = kotlinx.coroutines.withTimeout(4_000L) {
             repository.pendingApprovalRequests.first { it.isNotEmpty() }
         }
+        println("MCP_TEST pendingRequests=${pendingRequests.size} entries=$pendingRequests")
         assertEquals(1, pendingRequests.size)
         assertEquals(toolName, pendingRequests.first().toolName)
 
         repository.resolveApproval(pendingRequests.first().id, approved = true)
         val result = invokeDeferred.await()
+        println("MCP_TEST result=$result")
         assertTrue(
             "Approved built-in call should fail closed without a vault repository; got: $result",
             result.contains("Vault access is unavailable"),

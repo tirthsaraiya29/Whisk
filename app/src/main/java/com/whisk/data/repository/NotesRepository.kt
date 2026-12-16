@@ -83,7 +83,7 @@ class NotesRepository(
 
     suspend fun changeObjectType(noteId: String, newTypeId: String) {
         if (noteDao.getNoteByIdInVault(noteId, activeVaultId.first()) == null) return
-        noteDao.updateObjectType(noteId, newTypeId)
+        noteDao.updateObjectTypeInVault(noteId, newTypeId, activeVaultId.first())
         indexingRepository?.deleteIndexingState(noteId)
     }
 
@@ -113,6 +113,10 @@ class NotesRepository(
         require(note.vaultId == null || note.vaultId == vaultId) {
             "Cannot write a note from another vault into the active vault"
         }
+        val existingOwner = noteDao.getNoteById(note.id)
+        require(existingOwner == null || existingOwner.vaultId == vaultId) {
+            "Cannot overwrite a note owned by another vault"
+        }
         val existing = noteDao.getNoteByIdInVault(note.id, vaultId)
         val entity = NoteEntity.fromDomain(note.copy(updatedAt = System.currentTimeMillis(), vaultId = vaultId))
         // Metadata-only edits of a still-locked note carry an empty domain body. Preserve its
@@ -131,7 +135,7 @@ class NotesRepository(
     suspend fun deleteNote(id: String) {
         val vaultId = activeVaultId.first()
         if (noteDao.getNoteByIdInVault(id, vaultId) == null) return
-        noteDao.deleteNoteById(id)
+        noteDao.deleteNoteByIdInVault(id, vaultId)
         taskDao.deleteTasksForNote(id)
         vectorRepository?.deleteObjectVectors(id)
         indexingRepository?.deleteIndexingState(id)
@@ -141,27 +145,27 @@ class NotesRepository(
         val vaultId = activeVaultId.first()
         if (noteDao.getNoteByIdInVault(id, vaultId) == null) return
         val now = System.currentTimeMillis()
-        noteDao.softDeleteNote(id, now)
+        noteDao.softDeleteNoteInVault(id, now, vaultId)
         vectorRepository?.deleteObjectVectors(id)
         indexingRepository?.deleteIndexingState(id)
     }
 
     suspend fun restoreNote(id: String) {
-        if (noteDao.getNoteByIdInVault(id, activeVaultId.first()) != null) noteDao.restoreNote(id)
+        if (noteDao.getNoteByIdInVault(id, activeVaultId.first()) != null) noteDao.restoreNoteInVault(id, activeVaultId.first())
     }
 
     suspend fun purgeOldTrash(olderThanDays: Int = 30) {
         val cutoff = System.currentTimeMillis() - (olderThanDays.toLong() * 24L * 60L * 60L * 1000L)
         // Purging is scoped by vault so one workspace cannot delete another workspace's trash.
-        noteDao.purgeOldTrashedNotes(cutoff)
+        noteDao.purgeOldTrashedNotesByVaultId(cutoff, activeVaultId.first())
     }
 
     suspend fun togglePin(id: String, isPinned: Boolean) {
-        if (noteDao.getNoteByIdInVault(id, activeVaultId.first()) != null) noteDao.togglePin(id, isPinned)
+        if (noteDao.getNoteByIdInVault(id, activeVaultId.first()) != null) noteDao.togglePinInVault(id, isPinned, activeVaultId.first())
     }
 
     suspend fun updateAccentColor(id: String, accentColor: String?) {
-        if (noteDao.getNoteByIdInVault(id, activeVaultId.first()) != null) noteDao.updateAccentColor(id, accentColor)
+        if (noteDao.getNoteByIdInVault(id, activeVaultId.first()) != null) noteDao.updateAccentColorInVault(id, accentColor, activeVaultId.first())
     }
 
     fun searchNotes(query: String): Flow<List<Note>> {

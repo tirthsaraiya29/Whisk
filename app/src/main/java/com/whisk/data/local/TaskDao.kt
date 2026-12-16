@@ -34,4 +34,6 @@ interface TaskDao {
 
     @Query("SELECT tasks.* FROM tasks INNER JOIN notes ON notes.id = tasks.noteId WHERE tasks.id = :id AND notes.vaultId = :vaultId LIMIT 1")
     suspend fun getTaskByIdInVault(id: String, vaultId: String): TaskEntity?
+    @Query("DELETE FROM tasks WHERE noteId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deleteTasksByVaultId(vaultId: String): Int
 }

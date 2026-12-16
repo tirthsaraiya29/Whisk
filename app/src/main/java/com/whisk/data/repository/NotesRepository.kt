@@ -37,10 +37,6 @@ class NotesRepository(
     private val multiVaultManager: EnhancedMultiVaultManager? = null,
 ) {
 
-    companion object {
-        const val LOCKED_VAULT_ID = "__vault_locked__"
-    }
-
     private val activeVaultId: Flow<String> = multiVaultManager?.activeVault?.map { vault ->
         if (vault == null || vault.isLocked) LOCKED_VAULT_ID else vault.id
     } ?: kotlinx.coroutines.flow.flowOf("vault_personal")
@@ -206,6 +202,8 @@ class NotesRepository(
     }
 
     companion object {
+        const val LOCKED_VAULT_ID = "__vault_locked__"
+
         fun sanitizeFtsQuery(query: String): String {
             val clean = query.replace(Regex("[\\^\"'*:\\-()~{}\\[\\]]"), " ")
                 .replace(Regex("\\b(OR|AND|NOT|NEAR)\\b", RegexOption.IGNORE_CASE), " ")

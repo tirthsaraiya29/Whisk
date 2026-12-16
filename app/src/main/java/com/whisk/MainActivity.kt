@@ -222,7 +222,14 @@ class MainActivity : FragmentActivity() {
         )
         chatRepository = ChatRepository(database.chatDao())
         databaseViewRepository = DatabaseViewRepository(database.databaseViewDao())
-        dailyNotesRepository = DailyNotesRepository(database, database.dailyNoteDao(), database.activityEventDao(), database.noteDao(), database.taskDao())
+        dailyNotesRepository = DailyNotesRepository(
+            database,
+            database.dailyNoteDao(),
+            database.activityEventDao(),
+            database.noteDao(),
+            database.taskDao(),
+            multiVaultManager.activeVault.map { if (it == null || it.isLocked) "__vault_locked__" else it.id },
+        )
         localGemmaManager = LocalGemmaManager(this)
         remoteAiManager = RemoteAiManager()
 

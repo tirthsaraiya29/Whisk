@@ -207,7 +207,7 @@ class MainActivity : FragmentActivity() {
             database.relationshipDao(),
             activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
-        canvasRepository = CanvasRepository(database.canvasDao(), multiVaultManager.activeVault.map { it?.id ?: "vault_personal" })
+        canvasRepository = CanvasRepository(database.canvasDao(), multiVaultManager.activeVault.map { if (it == null || it.isLocked) "__vault_locked__" else it.id })
         gitHubRepository = GitHubRepository()
 
         val mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub(notesRepository)

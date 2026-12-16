@@ -455,11 +455,13 @@ class McpRepository(
         argumentsJson: String,
         timeoutMs: Long = 60_000L,
     ): String = withContext(Dispatchers.IO) {
-        val validation = validateEndpoint(endpointUrl)
-        if (validation is EndpointValidationResult.Invalid) {
-            val errorMsg = "Invalid MCP endpoint: ${validation.reason}"
-            logExecution(toolName, argumentsJson, "FAILED", errorMsg, endpointUrl)
-            return@withContext errorMsg
+        if (endpointUrl != BUILTIN_HUB_URL) {
+            val validation = validateEndpoint(endpointUrl)
+            if (validation is EndpointValidationResult.Invalid) {
+                val errorMsg = "Invalid MCP endpoint: ${validation.reason}"
+                logExecution(toolName, argumentsJson, "FAILED", errorMsg, endpointUrl)
+                return@withContext errorMsg
+            }
         }
 
         val discoveredTool = _discoveredTools.value.firstOrNull {

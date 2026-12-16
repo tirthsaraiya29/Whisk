@@ -14,6 +14,7 @@ data class CanvasEntity(
     val title: String,
     val cardsJson: String,
     val connectionsJson: String,
+    @ColumnInfo(defaultValue = "'[]'") val drawingsJson: String = "[]",
     val updatedAt: Long,
     @ColumnInfo(defaultValue = "'vault_personal'") val vaultId: String = "vault_personal",
 )

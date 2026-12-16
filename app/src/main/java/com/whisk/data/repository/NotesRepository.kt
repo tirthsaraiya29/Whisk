@@ -135,7 +135,7 @@ class NotesRepository(
         val entity = NoteEntity.fromDomain(note.copy(updatedAt = System.currentTimeMillis(), vaultId = vaultId))
         // Metadata-only edits of a still-locked note carry an empty domain body. Preserve its
         // existing ciphertext rather than replacing it with an encrypted empty string.
-        val safeEntity = if (note.isLocked && note.body.isEmpty() && existing != null) {
+        val safeEntity = if (isLockedNote(note) && note.body.isEmpty() && existing != null) {
             entity.copy(body = existing.body)
         } else entity
         noteDao.insertNote(safeEntity)

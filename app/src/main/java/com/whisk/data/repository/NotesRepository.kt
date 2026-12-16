@@ -47,6 +47,9 @@ class NotesRepository(
     private suspend fun requireCurrentVaultId(): String =
         currentVaultIdOrNull() ?: throw SecurityException("The active vault is locked or unavailable")
 
+    private fun isLockedNote(note: Note): Boolean =
+        note.isLocked || note.tags.any { it.equals("locked", true) || it.equals("secret", true) }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val allNotes: Flow<List<Note>> = activeVaultId.flatMapLatest { vaultId ->
         noteDao.getAllNotesByVaultId(vaultId)
@@ -136,7 +139,7 @@ class NotesRepository(
             entity.copy(body = existing.body)
         } else entity
         noteDao.insertNote(safeEntity)
-        if (!note.isLocked) syncTasksForNote(note)
+        if (!isLockedNote(note)) syncTasksForNote(note)
         if (note.isArchived) {
             vectorRepository?.deleteObjectVectors(note.id)
             indexingRepository?.deleteIndexingState(note.id)
@@ -360,6 +363,7 @@ class NotesRepository(
     }
 
     private suspend fun syncTasksForNote(note: Note) {
+        if (isLockedNote(note)) return
         taskDao.deleteTasksForNote(note.id)
         val lines = note.body.lines()
         val taskEntities = mutableListOf<TaskEntity>()

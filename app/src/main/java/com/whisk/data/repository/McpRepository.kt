@@ -308,9 +308,19 @@ class McpRepository(
 
         try {
             val initRequestId = UUID.randomUUID().toString()
-            val initPayload = """
-                {"jsonrpc":"2.0","id":"$initRequestId","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{"roots":{"listChanged":true}},"clientInfo":{"name":"Whisk","version":"1.0.0"}}}
-            """.trimIndent()
+            val initPayload = buildJsonObject {
+                put("jsonrpc", JsonPrimitive("2.0"))
+                put("id", JsonPrimitive(initRequestId))
+                put("method", JsonPrimitive("initialize"))
+                put("params", buildJsonObject {
+                    put("protocolVersion", JsonPrimitive("2024-11-05"))
+                    put("capabilities", buildJsonObject { put("roots", buildJsonObject { put("listChanged", JsonPrimitive(true)) }) })
+                    put("clientInfo", buildJsonObject {
+                        put("name", JsonPrimitive("Whisk"))
+                        put("version", JsonPrimitive("1.0.0"))
+                    })
+                })
+            }.toString()
 
             val initBody = initPayload.toRequestBody("application/json".toMediaType())
             val initReqBuilder = Request.Builder().url(endpointUrl).post(initBody)
@@ -355,10 +365,20 @@ class McpRepository(
             val toolsList = mutableListOf<McpTool>()
             var nextCursor: String? = null
 
+            var pageCount = 0
             do {
+                pageCount++
+                require(pageCount <= 100) { "MCP server returned too many tool-list pages" }
                 val listRequestId = UUID.randomUUID().toString()
-                val paramsJson = if (nextCursor.isNullOrBlank()) "{}" else """{"cursor":"$nextCursor"}"""
-                val listPayload = """{"jsonrpc":"2.0","id":"$listRequestId","method":"tools/list","params":$paramsJson}"""
+                val params = if (nextCursor.isNullOrBlank()) JsonObject(emptyMap()) else buildJsonObject {
+                    put("cursor", JsonPrimitive(nextCursor))
+                }
+                val listPayload = buildJsonObject {
+                    put("jsonrpc", JsonPrimitive("2.0"))
+                    put("id", JsonPrimitive(listRequestId))
+                    put("method", JsonPrimitive("tools/list"))
+                    put("params", params)
+                }.toString()
 
                 val listBody = listPayload.toRequestBody("application/json".toMediaType())
                 val listReqBuilder = Request.Builder().url(endpointUrl).post(listBody)
@@ -387,8 +407,12 @@ class McpRepository(
                         for (item in toolsArray) {
                             val toolObj = item.jsonObject
                             val name = toolObj["name"]?.jsonPrimitive?.content ?: ""
+                            if (name.isBlank() || toolsList.any { it.name == name }) continue
+                            require(toolsList.size < 500) { "MCP server exposed too many tools" }
                             val desc = toolObj["description"]?.jsonPrimitive?.content ?: ""
-                            val schema = toolObj["inputSchema"]?.toString() ?: "{}"
+                            val schemaElement = toolObj["inputSchema"]
+                            val schema = schemaElement?.toString() ?: "{}"
+                            require(schemaElement is JsonObject) { "MCP tool '$name' has an invalid input schema" }
 
                             toolsList.add(
                                 McpTool(

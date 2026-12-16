@@ -27,7 +27,7 @@ class McpToolServerHub(
         return listOf(
             McpToolDefinition(
                 name = "search_vault_notes",
-                description = "Perform full-text keyword search across all notes in the vault.",
+                description = "Perform full-text keyword search across the active vault.",
                 inputSchemaJson = """{"type":"object","properties":{"query":{"type":"string","description":"Search keywords"}},"required":["query"]}""",
             ),
             McpToolDefinition(
@@ -138,9 +138,9 @@ class McpToolServerHub(
                         ?: return@withContext McpToolExecutionResult(isError = true, content = "Vault access is unavailable.")
                     var note = repository.getNoteByTitle(noteTitle)
                     if (note == null) {
-                        note = Note(title = noteTitle, body = "- [ ] $taskTitle\n")
+                        note = Note(title = noteTitle, body = "- [ ] $safeTaskTitle\n")
                     } else {
-                        note = note.copy(body = note.body + "\n- [ ] $taskTitle\n", updatedAt = System.currentTimeMillis())
+                        note = note.copy(body = note.body + "\n- [ ] $safeTaskTitle\n", updatedAt = System.currentTimeMillis())
                     }
                     repository.saveNote(note)
                     McpToolExecutionResult(content = "Task created in '$noteTitle'")

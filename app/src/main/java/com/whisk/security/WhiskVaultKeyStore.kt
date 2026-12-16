@@ -2,6 +2,7 @@ package com.whisk.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.os.Build
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.Base64
@@ -18,33 +19,46 @@ import javax.crypto.spec.GCMParameterSpec
  * fail closed: ciphertext is never returned as if it were plaintext.
  */
 object WhiskVaultKeyStore {
-    private const val KEY_ALIAS = "whisk_vault_locked_notes_key"
+    private const val KEY_ALIAS = "whisk_locked_notes_key_v2"
+    private const val LEGACY_KEY_ALIAS = "whisk_vault_locked_notes_key"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding" // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
     private const val V2_PREFIX = "WHISK2:"
     private const val IV_SIZE_BYTES = 12
     private const val TAG_SIZE_BITS = 128
 
-    private fun getSecretKey(): SecretKey {
+    private fun getSecretKey(alias: String = KEY_ALIAS, requireAuthentication: Boolean = alias == KEY_ALIAS): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (keyStore.containsAlias(KEY_ALIAS)) {
-            return (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        if (keyStore.containsAlias(alias)) {
+            return (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey
                 ?: throw GeneralSecurityException("Locked-note key entry is unavailable")
         }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build(),
+        val builder = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+        if (requireAuthentication) {
+            builder.setUserAuthenticationRequired(true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setUserAuthenticationParameters(30, KeyProperties.AUTH_BIOMETRIC_STRONG)
+            } else {
+                @Suppress("DEPRECATION")
+                builder.setUserAuthenticationValidityDurationSeconds(30)
+            }
+        }
+        generator.init(builder.build())
         return generator.generateKey()
     }
+
+    /** Cipher used by BiometricPrompt to authorize use of the actual note-encryption key. */
+    @Throws(GeneralSecurityException::class)
+    fun createAuthenticationCipher(): Cipher =
+        Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, getSecretKey()) }
 
     private fun aad(noteId: String, vaultId: String): ByteArray =
         "whisk:locked-note:v2:$vaultId:$noteId".toByteArray(Charsets.UTF_8)
@@ -99,8 +113,9 @@ object WhiskVaultKeyStore {
 
         val iv = envelope.copyOfRange(1, 1 + ivLength)
         val encrypted = envelope.copyOfRange(1 + ivLength, envelope.size)
+        val key = if (isV2) getSecretKey() else getSecretKey(LEGACY_KEY_ALIAS, requireAuthentication = false)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getSecretKey(), GCMParameterSpec(TAG_SIZE_BITS, iv)) // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_SIZE_BITS, iv)) // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         if (isV2) cipher.updateAAD(aad(noteId, vaultId))
         val plaintext = cipher.doFinal(encrypted) // AuthenticationTagException must propagate.
         return plaintext.toString(Charsets.UTF_8)

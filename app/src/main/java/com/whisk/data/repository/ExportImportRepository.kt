@@ -692,7 +692,7 @@ class ExportImportRepository(
                     databaseViewDao.insertView(DatabaseViewEntity(v.id, v.targetTypeId, v.name, v.viewType, v.visiblePropertiesJson, v.filterConfigJson, v.sortConfigJson, v.groupPropertyId, v.datePropertyId, v.cardSize, v.position, v.createdAt, v.updatedAt))
                 }
                 backupData.dailyNotes.forEach { dn ->
-                    dailyNoteDao.insertDailyNoteMetadata(DailyNoteMetadataEntity(dn.noteId, dn.dateKey, dn.timezone, dn.createdAt))
+                    dailyNoteDao.insertDailyNoteMetadata(DailyNoteMetadataEntity(dn.noteId, dn.dateKey, dn.timezone, dn.createdAt, targetVaultId))
                 }
                 backupData.activityEvents.forEach { ev ->
                     activityEventDao.insertEvent(ActivityEventEntity(ev.id, ev.eventType, ev.timestamp, ev.dateKey, ev.relatedObjectId, ev.relatedObjectTitle, ev.metadata))

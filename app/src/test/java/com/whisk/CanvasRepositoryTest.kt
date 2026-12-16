@@ -1,6 +1,8 @@
 package com.whisk
 
 import com.whisk.domain.model.CanvasCard
+import com.whisk.domain.model.CanvasDrawingElement
+import com.whisk.domain.model.CanvasPoint
 import com.whisk.domain.model.CardType
 import com.whisk.domain.model.SpatialCanvas
 import kotlinx.serialization.json.Json
@@ -31,4 +33,23 @@ class CanvasRepositoryTest {
         assertEquals(100f, decodedCards[0].x)
         assertEquals(200f, decodedCards[0].y)
     }
+    @Test
+    fun testSpatialCanvasDrawingSerialization() {
+        val drawing = CanvasDrawingElement.FreehandStroke(
+            points = listOf(CanvasPoint(1f, 2f), CanvasPoint(3f, 4f)),
+            colorArgb = 0xFF35B9A5,
+            strokeWidth = 4f,
+            isHighlighter = false,
+        )
+        val canvas = SpatialCanvas(
+            id = "canvas-drawings",
+            title = "Research board",
+            drawings = listOf(drawing),
+        )
+
+        val serialized = json.encodeToString(canvas.drawings)
+        val restored: List<CanvasDrawingElement> = json.decodeFromString(serialized)
+        assertEquals(canvas.drawings, restored)
+    }
+
 }

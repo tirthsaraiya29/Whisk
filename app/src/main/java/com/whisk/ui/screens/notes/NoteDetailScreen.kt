@@ -212,7 +212,19 @@ fun NoteDetailScreen(
                                 leadingIcon = { Icon(if (state.isBiometricLocked) Icons.Default.LockOpen else Icons.Default.Lock, contentDescription = null) },
                                 onClick = {
                                     showMoreMenu = false
-                                    onToggleBiometricLock()
+                                    if (state.isBiometricLocked) {
+                                        if (com.whisk.security.BiometricAuthHelper.isBiometricAvailable(context)) {
+                                            com.whisk.security.BiometricAuthHelper.promptBiometricAuth(
+                                                context = context,
+                                                onSuccess = onUnlockNote,
+                                                onError = { err -> Toast.makeText(context, err, Toast.LENGTH_SHORT).show() },
+                                            )
+                                        } else {
+                                            Toast.makeText(context, "Strong biometric authentication is unavailable", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        onToggleBiometricLock()
+                                    }
                                 },
                             )
                             DropdownMenuItem(

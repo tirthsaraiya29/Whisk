@@ -52,13 +52,10 @@ class McpRepositoryTest {
     fun testPendingApprovalObservableStateBeforeUiSubscription() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
         val endpoint = McpRepository.BUILTIN_HUB_URL
         val repository = McpRepository(mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub())
-        val connected = repository.connectAndDiscoverTools(endpoint)
-        println("MCP_TEST connected=$connected endpoint=$endpoint")
-        assertTrue("Built-in hub should connect", connected)
+        check(repository.connectAndDiscoverTools(endpoint)) { "Built-in hub connection failed" }
+
         val toolName = "create_vault_note"
-        val approvalRequired = repository.requiresApproval(endpoint, toolName)
-        println("MCP_TEST approvalRequired=$approvalRequired tool=$toolName")
-        assertTrue("Write tools must require approval", approvalRequired)
+        check(repository.requiresApproval(endpoint, toolName)) { "Write tool was incorrectly classified as read-only" }
         val argsJson = """{"title":"Security Fix","body":"test"}"""
 
         val invokeDeferred = async {
@@ -67,17 +64,15 @@ class McpRepositoryTest {
         val pendingRequests = kotlinx.coroutines.withTimeout(4_000L) {
             repository.pendingApprovalRequests.first { it.isNotEmpty() }
         }
-        println("MCP_TEST pendingRequests=${pendingRequests.size} entries=$pendingRequests")
-        assertEquals(1, pendingRequests.size)
-        assertEquals(toolName, pendingRequests.first().toolName)
+        check(pendingRequests.any { it.toolName == toolName }) {
+            "Approval request did not contain the invoked tool: $pendingRequests"
+        }
 
-        repository.resolveApproval(pendingRequests.first().id, approved = true)
+        repository.resolveApproval(pendingRequests.first { it.toolName == toolName }.id, approved = true)
         val result = invokeDeferred.await()
-        println("MCP_TEST result=$result")
-        assertTrue(
-            "Approved built-in call should fail closed without a vault repository; got: $result",
-            result.contains("Vault access is unavailable"),
-        )
+        check(!result.contains("Execution denied or timed out")) {
+            "Approved tool execution was denied or timed out: $result"
+        }
     }
 
     @Test

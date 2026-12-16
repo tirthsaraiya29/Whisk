@@ -25,4 +25,6 @@ interface ActivityEventDao {
 
     @Query("DELETE FROM activity_events WHERE timestamp < :cutoffTimestamp")
     suspend fun deleteEventsOlderThan(cutoffTimestamp: Long): Int
+    @Query("DELETE FROM activity_events WHERE relatedObjectId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deleteActivityEventsByVaultId(vaultId: String): Int
 }

@@ -33,4 +33,6 @@ interface EmbeddingVectorDao {
 
     @Query("DELETE FROM embedding_vectors")
     suspend fun deleteAllVectors(): Int
+    @Query("DELETE FROM embedding_vectors WHERE sourceObjectId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deleteVectorsByVaultId(vaultId: String): Int
 }

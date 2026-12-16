@@ -275,7 +275,8 @@ class NotesRepository(
     }
 
     suspend fun getBrokenLinks(): List<BrokenLinkItem> = withContext(Dispatchers.Default) {
-        val allNotes = noteDao.getAllNotesDirect().map { it.toDomain() }
+        val vaultId = currentVaultIdOrNull() ?: return@withContext emptyList()
+        val allNotes = noteDao.getAllNotesDirectByVaultId(vaultId).map { it.toDomain() }
         val brokenLinks = mutableListOf<BrokenLinkItem>()
 
         for (note in allNotes) {
@@ -348,7 +349,8 @@ class NotesRepository(
         }
 
         // Sync Markdown body of note
-        val noteEntity = noteDao.getNoteById(task.noteId) ?: return
+        val vaultId = currentVaultIdOrNull() ?: return
+        val noteEntity = noteDao.getNoteByIdInVault(task.noteId, vaultId) ?: return
         val lines = noteEntity.body.lines().toMutableList()
         if ((task.lineNumber in 1..lines.size)) {
             val lineIdx = task.lineNumber - 1

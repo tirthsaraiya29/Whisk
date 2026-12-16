@@ -75,7 +75,7 @@ class ObjectTypeRepository(
             }
             CustomTypeDeleteAction.DELETE_OBJECTS -> {
                 affectedNotes.forEach { obj ->
-                    noteDao.deleteNoteById(obj.id)
+                    noteDao.deleteNoteByIdInVault(obj.id, activeVaultIdProvider())
                 }
             }
         }

@@ -188,24 +188,24 @@ class MainActivity : FragmentActivity() {
         propertyRepository = PropertyRepository(
             database.propertyDao(),
             database.noteDao(),
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
         objectTypeRepository = ObjectTypeRepository(
             database.objectTypeDao(),
             database.noteDao(),
             database.propertyDao(),
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
         relationshipRepository = RelationshipRepository(
             database.relationshipDao(),
             database.noteDao(),
             database.objectTypeDao(),
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
         graphRepository = GraphRepository(
             database.noteDao(),
             database.relationshipDao(),
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
         canvasRepository = CanvasRepository(database.canvasDao(), multiVaultManager.activeVault.map { it?.id ?: "vault_personal" })
         gitHubRepository = GitHubRepository()
@@ -218,7 +218,7 @@ class MainActivity : FragmentActivity() {
             database,
             notesRepository,
             embeddingModelManager,
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
         chatRepository = ChatRepository(database.chatDao())
         databaseViewRepository = DatabaseViewRepository(database.databaseViewDao())
@@ -234,20 +234,20 @@ class MainActivity : FragmentActivity() {
             vectorRepository,
             indexingRepository,
             embeddingModelManager,
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
         hybridSearchEngine = HybridSearchEngine(
             database.noteDao(),
             vectorRepository,
             embeddingModelManager.getDelegatingProvider(),
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
         relatedKnowledgeRepository = RelatedKnowledgeRepository(
             database.noteDao(),
             database.relationshipDao(),
             vectorRepository,
             embeddingModelManager.getDelegatingProvider(),
-            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
         )
 
         // Enqueue background vault indexing

@@ -185,7 +185,12 @@ class MainActivity : FragmentActivity() {
         )
 
         propertyRepository = PropertyRepository(database.propertyDao(), database.noteDao())
-        objectTypeRepository = ObjectTypeRepository(database.objectTypeDao(), database.noteDao(), database.propertyDao())
+        objectTypeRepository = ObjectTypeRepository(
+            database.objectTypeDao(),
+            database.noteDao(),
+            database.propertyDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+        )
         relationshipRepository = RelationshipRepository(
             database.relationshipDao(),
             database.noteDao(),

@@ -161,8 +161,8 @@ class EnhancedMultiVaultManager(
             it.copy(isActive = it.id == targetVault.id) 
         }
         
-        // Update active vault
-        _activeVault.value = targetVault
+        // Publish the normalized workspace object, not the stale pre-switch instance.
+        _activeVault.value = _vaults.value.firstOrNull { it.id == targetVault.id }
         
         scope.launch { saveToPrefs() }
         return true
@@ -213,6 +213,9 @@ class EnhancedMultiVaultManager(
             val updatedList = _vaults.value.toMutableList()
             updatedList[index] = updatedVault.copy(password = null)
             _vaults.value = updatedList
+            if (_activeVault.value?.id == updatedVault.id) {
+                _activeVault.value = updatedList[index]
+            }
             scope.launch { saveToPrefs() }
             true
         } else {

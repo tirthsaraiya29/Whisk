@@ -6,6 +6,7 @@ import com.whisk.data.repository.CanvasRepository
 import com.whisk.data.repository.NotesRepository
 import com.whisk.domain.model.CanvasCard
 import com.whisk.domain.model.CanvasConnection
+import com.whisk.domain.model.CanvasDrawingElement
 import com.whisk.domain.model.CardType
 import com.whisk.domain.model.Note
 import com.whisk.domain.model.SpatialCanvas
@@ -189,6 +190,13 @@ class CanvasViewModel(
         val updated = current.copy(cards = updatedCards, connections = updatedConns, updatedAt = System.currentTimeMillis())
         _currentCanvas.value = updated
         saveCanvasImmediately(updated)
+    }
+
+    fun updateDrawingElements(elements: List<CanvasDrawingElement>) {
+        val current = _currentCanvas.value ?: return
+        val updated = current.copy(drawings = elements, updatedAt = System.currentTimeMillis())
+        _currentCanvas.value = updated
+        debounceSaveCanvas(updated)
     }
 
     fun selectCard(cardId: String?) {

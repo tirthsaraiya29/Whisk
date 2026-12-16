@@ -156,6 +156,7 @@ data class CanvasDto(
     val connectionsJson: String,
     val updatedAt: Long,
     val vaultId: String = "vault_personal",
+    val drawingsJson: String = "[]",
 )
 
 @Serializable
@@ -360,7 +361,7 @@ class ExportImportRepository(
             FolderDto(it.id, it.name, it.parentId)
         }
         val canvases = database.canvasDao().getAllCanvasesDirectByVaultId(activeVaultId).map {
-            CanvasDto(it.id, it.title, it.cardsJson, it.connectionsJson, it.updatedAt, it.vaultId)
+            CanvasDto(it.id, it.title, it.cardsJson, it.connectionsJson, it.updatedAt, it.vaultId, it.drawingsJson)
         }
         val tasks = database.taskDao().getAllTasks().first().filter { it.noteId in noteIds }.map {
             TaskDto(it.id, it.noteId, it.noteTitle, it.title, it.isCompleted, it.lineNumber, it.tag)
@@ -649,7 +650,17 @@ class ExportImportRepository(
                     propertyDao.insertNotePropertyValue(NotePropertyValueEntity(pv.id, pv.noteId, pv.propertyDefinitionId, pv.textValue, pv.numberValue, pv.booleanValue, pv.listValueJson, pv.createdAt, pv.updatedAt))
                 }
                 backupData.canvases.forEach { c ->
-                    canvasDao.insertCanvas(CanvasEntity(c.id, c.title, c.cardsJson, c.connectionsJson, c.updatedAt, activeVaultIdProvider()))
+                    canvasDao.insertCanvas(
+                        CanvasEntity(
+                            id = c.id,
+                            title = c.title,
+                            cardsJson = c.cardsJson,
+                            connectionsJson = c.connectionsJson,
+                            drawingsJson = c.drawingsJson,
+                            updatedAt = c.updatedAt,
+                            vaultId = activeVaultIdProvider(),
+                        ),
+                    )
                 }
                 if (backupData.tasks.isNotEmpty()) {
                     val taskEntities = backupData.tasks.map { t -> TaskEntity(t.id, t.noteId, t.noteTitle, t.title, t.isCompleted, t.lineNumber, t.tag) }

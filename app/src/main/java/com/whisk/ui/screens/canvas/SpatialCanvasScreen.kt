@@ -41,6 +41,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -52,6 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,6 +67,8 @@ import com.whisk.canvas.CanvasTool
 import com.whisk.canvas.DrawingElement
 import com.whisk.canvas.ExcalidrawOverlay
 import com.whisk.domain.model.CanvasCard
+import com.whisk.domain.model.CanvasDrawingElement
+import com.whisk.domain.model.CanvasPoint
 import com.whisk.domain.model.Note
 import com.whisk.ui.components.WhiskTopBar
 
@@ -78,6 +83,7 @@ fun SpatialCanvasScreen(
     onCreateCanvas: () -> Unit = {},
     onSelectCanvas: (String) -> Unit = {},
     onRetryLoad: () -> Unit = {},
+    onUpdateDrawings: (List<CanvasDrawingElement>) -> Unit = {},
     onOpenNote: (String) -> Unit,
 ) {
     var showNotePickerSheet by remember { mutableStateOf(false) }
@@ -89,6 +95,11 @@ fun SpatialCanvasScreen(
     var elementsRevision by remember { mutableStateOf(0) }
 
     val currentCanvas = state.currentCanvas
+
+    LaunchedEffect(currentCanvas?.id, currentCanvas?.drawings) {
+        drawingElements.clear()
+        currentCanvas?.drawings.orEmpty().mapTo(drawingElements) { it.toUiDrawingElement() }
+    }
 
     Scaffold(
         topBar = {
@@ -298,7 +309,10 @@ fun SpatialCanvasScreen(
                             activeTool = activeTool,
                             onToolChange = { activeTool = it },
                             elements = drawingElements,
-                            onElementsChange = { elementsRevision++ },
+                            onElementsChange = {
+                                elementsRevision++
+                                onUpdateDrawings(drawingElements.map { it.toPersistedDrawingElement() })
+                            },
                             canvasScale = canvasScale,
                             canvasOffset = canvasOffset
                         )
@@ -452,4 +466,67 @@ fun CanvasCardItem(
             }
         }
     }
+}
+
+
+private fun CanvasDrawingElement.toUiDrawingElement(): DrawingElement = when (this) {
+    is CanvasDrawingElement.FreehandStroke -> DrawingElement.FreehandStroke(
+        points = points.map { Offset(it.x, it.y) },
+        color = Color(colorArgb),
+        strokeWidth = strokeWidth,
+        isHighlighter = isHighlighter,
+    )
+    is CanvasDrawingElement.Rectangle -> DrawingElement.Rectangle(
+        topLeft = Offset(x, y),
+        size = androidx.compose.ui.geometry.Size(width, height),
+        color = Color(colorArgb),
+        strokeWidth = strokeWidth,
+        isFilled = isFilled,
+    )
+    is CanvasDrawingElement.Ellipse -> DrawingElement.Ellipse(
+        topLeft = Offset(x, y),
+        size = androidx.compose.ui.geometry.Size(width, height),
+        color = Color(colorArgb),
+        strokeWidth = strokeWidth,
+        isFilled = isFilled,
+    )
+    is CanvasDrawingElement.Arrow -> DrawingElement.Arrow(
+        start = Offset(start.x, start.y),
+        end = Offset(end.x, end.y),
+        color = Color(colorArgb),
+        strokeWidth = strokeWidth,
+    )
+}
+
+private fun DrawingElement.toPersistedDrawingElement(): CanvasDrawingElement = when (this) {
+    is DrawingElement.FreehandStroke -> CanvasDrawingElement.FreehandStroke(
+        points = points.map { CanvasPoint(it.x, it.y) },
+        colorArgb = color.toArgb().toLong(),
+        strokeWidth = strokeWidth,
+        isHighlighter = isHighlighter,
+    )
+    is DrawingElement.Rectangle -> CanvasDrawingElement.Rectangle(
+        x = topLeft.x,
+        y = topLeft.y,
+        width = size.width,
+        height = size.height,
+        colorArgb = color.toArgb().toLong(),
+        strokeWidth = strokeWidth,
+        isFilled = isFilled,
+    )
+    is DrawingElement.Ellipse -> CanvasDrawingElement.Ellipse(
+        x = topLeft.x,
+        y = topLeft.y,
+        width = size.width,
+        height = size.height,
+        colorArgb = color.toArgb().toLong(),
+        strokeWidth = strokeWidth,
+        isFilled = isFilled,
+    )
+    is DrawingElement.Arrow -> CanvasDrawingElement.Arrow(
+        start = CanvasPoint(start.x, start.y),
+        end = CanvasPoint(end.x, end.y),
+        colorArgb = color.toArgb().toLong(),
+        strokeWidth = strokeWidth,
+    )
 }

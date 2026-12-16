@@ -25,13 +25,14 @@ class P2PCollaborationManagerTest {
             deviceId = "local-device-id",
         )
 
-        assertTrue("Own device ID should be authorized", p2pManager.isPeerAuthorized("local-device-id"))
-        assertFalse("Unknown peer should not be authorized by default", p2pManager.isPeerAuthorized("remote-peer-123"))
+        assertFalse("A device ID alone must never authenticate a peer", p2pManager.isPeerAuthorized("local-device-id"))
+        assertFalse("Unknown peers must be rejected", p2pManager.isPeerAuthorized("remote-peer-123"))
 
         p2pManager.authorizePeerDevice("remote-peer-123")
-        assertTrue("Explicitly authorized peer should be authorized", p2pManager.isPeerAuthorized("remote-peer-123"))
+        assertFalse("ID-only authorization must remain disabled until cryptographic pairing exists",
+            p2pManager.isPeerAuthorized("remote-peer-123"))
 
         p2pManager.revokePeerDevice("remote-peer-123")
-        assertFalse("Revoked peer should no longer be authorized", p2pManager.isPeerAuthorized("remote-peer-123"))
+        assertFalse("Revocation must not enable a peer", p2pManager.isPeerAuthorized("remote-peer-123"))
     }
 }

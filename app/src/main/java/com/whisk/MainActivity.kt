@@ -167,6 +167,7 @@ class MainActivity : FragmentActivity() {
         database = WhiskDatabase.getDatabase(this)
         preferencesManager = PreferencesManager(this)
         multiVaultManager = EnhancedMultiVaultManager(preferencesManager)
+        val secureStorageManager = com.whisk.data.local.SecureStorageManager(this)
 
         val taskSchedulerManager = com.whisk.tasks.TaskSchedulerManager(this)
 
@@ -210,7 +211,7 @@ class MainActivity : FragmentActivity() {
         gitHubRepository = GitHubRepository()
 
         val mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub(notesRepository)
-        mcpRepository = McpRepository(mcpToolServerHub = mcpToolServerHub)
+        mcpRepository = McpRepository(mcpToolServerHub = mcpToolServerHub, secureStorageManager = secureStorageManager)
 
         exportImportRepository = ExportImportRepository(
             this,

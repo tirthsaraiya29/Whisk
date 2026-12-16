@@ -210,8 +210,19 @@ class MainActivity : FragmentActivity() {
             embeddingModelManager,
             activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
         )
-        hybridSearchEngine = HybridSearchEngine(database.noteDao(), vectorRepository, embeddingModelManager.getDelegatingProvider())
-        relatedKnowledgeRepository = RelatedKnowledgeRepository(database.noteDao(), database.relationshipDao(), vectorRepository, embeddingModelManager.getDelegatingProvider())
+        hybridSearchEngine = HybridSearchEngine(
+            database.noteDao(),
+            vectorRepository,
+            embeddingModelManager.getDelegatingProvider(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+        )
+        relatedKnowledgeRepository = RelatedKnowledgeRepository(
+            database.noteDao(),
+            database.relationshipDao(),
+            vectorRepository,
+            embeddingModelManager.getDelegatingProvider(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+        )
 
         // Enqueue background vault indexing
         com.whisk.data.rag.indexer.VaultIndexingWorker.enqueueIndexing(this)

@@ -24,6 +24,7 @@ class ObjectTypeRepository(
     private val noteDao: NoteDao,
     private val propertyDao: PropertyDao,
     private val indexingRepository: IndexingRepository? = null,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     val allObjectTypeDefinitions: Flow<List<ObjectTypeDefinition>> =
@@ -53,15 +54,19 @@ class ObjectTypeRepository(
         val targetDef = objectTypeDao.getObjectTypeDefinitionById(id)
         if (targetDef == null || targetDef.isBuiltIn) return // Protect built-in types
 
-        val affectedNotes = noteDao.getAllNotesDirect().filter { it.typeId == id }
+        val affectedNotes = noteDao.getAllNotesDirectByVaultId(activeVaultIdProvider()).filter { it.typeId == id }
 
         when (action) {
             CustomTypeDeleteAction.CONVERT_TO_NOTES -> {
-                objectTypeDao.reassignObjectsType(id, BuiltInObjectTypes.NOTE)
+                affectedNotes.forEach { obj ->
+                    noteDao.updateNote(obj.copy(typeId = BuiltInObjectTypes.NOTE, updatedAt = System.currentTimeMillis()))
+                }
             }
             CustomTypeDeleteAction.REASSIGN_TYPE -> {
                 val newType = reassignTypeId ?: BuiltInObjectTypes.NOTE
-                objectTypeDao.reassignObjectsType(id, newType)
+                affectedNotes.forEach { obj ->
+                    noteDao.updateNote(obj.copy(typeId = newType, updatedAt = System.currentTimeMillis()))
+                }
             }
             CustomTypeDeleteAction.ARCHIVE_OBJECTS -> {
                 affectedNotes.forEach { obj ->

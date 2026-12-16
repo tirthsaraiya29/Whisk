@@ -194,7 +194,13 @@ class MainActivity : FragmentActivity() {
         val mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub(notesRepository)
         mcpRepository = McpRepository(mcpToolServerHub = mcpToolServerHub)
 
-        exportImportRepository = ExportImportRepository(this, database, notesRepository, embeddingModelManager)
+        exportImportRepository = ExportImportRepository(
+            this,
+            database,
+            notesRepository,
+            embeddingModelManager,
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+        )
         chatRepository = ChatRepository(database.chatDao())
         databaseViewRepository = DatabaseViewRepository(database.databaseViewDao())
         dailyNotesRepository = DailyNotesRepository(database, database.dailyNoteDao(), database.activityEventDao(), database.noteDao(), database.taskDao())

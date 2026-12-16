@@ -76,7 +76,8 @@ internal object VaultPasswordHasher {
 
     fun create(password: String): Pair<String, String> {
         require(password.length >= 8) { "Vault password must contain at least 8 characters" }
-        val salt = ByteArray(SALT_LENGTH_BYTES).also(SecureRandom()::nextBytes)
+        val salt = ByteArray(SALT_LENGTH_BYTES)
+        SecureRandom().nextBytes(salt)
         return encode(salt) to encode(derive(password, salt))
     }
 

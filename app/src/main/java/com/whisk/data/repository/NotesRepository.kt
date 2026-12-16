@@ -99,8 +99,9 @@ class NotesRepository(
         return duplicate
     }
 
-    suspend fun getNoteById(id: String): Note? {
-        return noteDao.getNoteByIdInVault(id, activeVaultId.first())?.toDomain()
+    suspend fun getNoteById(id: String, revealLockedContent: Boolean = false): Note? {
+        return noteDao.getNoteByIdInVault(id, activeVaultId.first())
+            ?.toDomain(revealLockedContent = revealLockedContent)
     }
 
     suspend fun getNoteByTitle(title: String): Note? {
@@ -112,8 +113,14 @@ class NotesRepository(
         require(note.vaultId == null || note.vaultId == vaultId) {
             "Cannot write a note from another vault into the active vault"
         }
+        val existing = noteDao.getNoteByIdInVault(note.id, vaultId)
         val entity = NoteEntity.fromDomain(note.copy(updatedAt = System.currentTimeMillis(), vaultId = vaultId))
-        noteDao.insertNote(entity)
+        // Metadata-only edits of a still-locked note carry an empty domain body. Preserve its
+        // existing ciphertext rather than replacing it with an encrypted empty string.
+        val safeEntity = if (note.isLocked && note.body.isEmpty() && existing != null) {
+            entity.copy(body = existing.body)
+        } else entity
+        noteDao.insertNote(safeEntity)
         syncTasksForNote(note)
         if (note.isArchived) {
             vectorRepository?.deleteObjectVectors(note.id)

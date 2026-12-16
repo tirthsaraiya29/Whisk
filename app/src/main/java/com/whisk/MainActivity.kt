@@ -202,7 +202,14 @@ class MainActivity : FragmentActivity() {
 
         val knowledgeAnalysisEngine = com.whisk.domain.rag.intelligence.KnowledgeAnalysisEngine(database.noteDao())
 
-        documentIndexer = DocumentIndexer(database.noteDao(), database.relationshipDao(), vectorRepository, indexingRepository, embeddingModelManager)
+        documentIndexer = DocumentIndexer(
+            database.noteDao(),
+            database.relationshipDao(),
+            vectorRepository,
+            indexingRepository,
+            embeddingModelManager,
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+        )
         hybridSearchEngine = HybridSearchEngine(database.noteDao(), vectorRepository, embeddingModelManager.getDelegatingProvider())
         relatedKnowledgeRepository = RelatedKnowledgeRepository(database.noteDao(), database.relationshipDao(), vectorRepository, embeddingModelManager.getDelegatingProvider())
 

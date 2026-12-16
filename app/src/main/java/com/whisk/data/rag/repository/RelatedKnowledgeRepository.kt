@@ -19,14 +19,22 @@ class RelatedKnowledgeRepository(
     private val relationshipDao: RelationshipDao,
     private val vectorRepository: VectorRepository,
     private val embeddingProvider: EmbeddingProvider,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     suspend fun getRelatedKnowledgeForNote(
         noteId: String,
         limit: Int = 5,
     ): List<RelatedKnowledgeItem> = withContext(Dispatchers.Default) {
-        val currentNote = noteDao.getNoteById(noteId)?.toDomain() ?: return@withContext emptyList()
-        val allNotes = noteDao.getAllNotesDirect().map { it.toDomain() }.filter { it.id != noteId && !it.isArchived }
+        val vaultId = activeVaultIdProvider()
+        val currentEntity = noteDao.getNoteByIdInVault(noteId, vaultId) ?: return@withContext emptyList()
+        if (currentEntity.isLocked || currentEntity.tags.split(",").any { it.trim().equals("locked", true) || it.trim().equals("secret", true) }) {
+            return@withContext emptyList()
+        }
+        val currentNote = currentEntity.toDomain()
+        val allNotes = noteDao.getAllNotesDirectByVaultId(vaultId).map { it.toDomain() }
+            .filter { it.id != noteId && !it.isArchived && !it.isLocked }
+        val allowedNoteIds = allNotes.map { it.id }.toSet()
 
         val resultsMap = mutableMapOf<String, RelatedKnowledgeItem>()
 
@@ -51,8 +59,8 @@ class RelatedKnowledgeRepository(
             vectorRepository.searchSimilarChunks(
                 queryVector = queryVector,
                 modelId = embeddingProvider.modelId,
-                topK = limit * 2,
-            )
+                topK = limit * 4,
+            ).filter { it.chunk.sourceObjectId in allowedNoteIds }.take(limit * 2)
         } catch (_: Exception) {
             emptyList()
         }

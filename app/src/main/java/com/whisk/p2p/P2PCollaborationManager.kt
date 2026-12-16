@@ -140,7 +140,7 @@ class P2PCollaborationManager(
 
         override fun onServiceLost(serviceInfo: NsdServiceInfo) {
             _uiState.update { state ->
-                state.copy(discoveredPeers = state.discoveredPeers.filter { it.id != serviceInfo.serviceName })
+                state.copy(discoveredPeers = state.discoveredPeers.filter { it.name != serviceInfo.serviceName })
             }
         }
 

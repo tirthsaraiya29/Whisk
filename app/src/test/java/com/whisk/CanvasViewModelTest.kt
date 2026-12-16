@@ -46,7 +46,7 @@ class MainDispatcherRule(
     }
 }
 
-class FakeCanvasDao : CanvasDao {
+class FakeCanvasDao : CanvasDaoTestAdapter() {
     private val _canvases = MutableStateFlow<Map<String, CanvasEntity>>(emptyMap())
 
     override fun getAllCanvases(): Flow<List<CanvasEntity>> {
@@ -70,7 +70,7 @@ class FakeCanvasDao : CanvasDao {
     }
 }
 
-class FakeNoteDao : NoteDao {
+class FakeNoteDao : NoteDaoTestAdapter() {
     private val _notes = MutableStateFlow<List<NoteEntity>>(emptyList())
     override fun getAllNotes(): Flow<List<NoteEntity>> = _notes
     override suspend fun getNoteById(id: String): NoteEntity? = _notes.value.find { it.id == id }
@@ -134,7 +134,7 @@ class FakeNoteDao : NoteDao {
     }
 }
 
-class FakeFolderDao : FolderDao {
+class FakeFolderDao : FolderDaoTestAdapter() {
     private val _folders = MutableStateFlow<List<FolderEntity>>(emptyList())
     override fun getAllFolders(): Flow<List<FolderEntity>> = _folders
     override suspend fun insertFolder(folder: FolderEntity) {
@@ -147,7 +147,7 @@ class FakeFolderDao : FolderDao {
     }
 }
 
-class FakeTaskDao : TaskDao {
+class FakeTaskDao : TaskDaoTestAdapter() {
     private val _tasks = MutableStateFlow<List<TaskEntity>>(emptyList())
     override fun getAllTasks(): Flow<List<TaskEntity>> = _tasks
     override suspend fun getAllTasksDirect(): List<TaskEntity> = _tasks.value

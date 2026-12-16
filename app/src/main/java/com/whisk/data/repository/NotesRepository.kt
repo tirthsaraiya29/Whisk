@@ -157,7 +157,7 @@ class NotesRepository(
     }
 
     suspend fun softDeleteNote(id: String) {
-        val vaultId = activeVaultId.first()
+        val vaultId = currentVaultIdOrNull() ?: return
         if (noteDao.getNoteByIdInVault(id, vaultId) == null) return
         val now = System.currentTimeMillis()
         noteDao.softDeleteNoteInVault(id, now, vaultId)

@@ -624,6 +624,7 @@ fun WhiskApp(
                     onCreateCanvas = { viewModel.createNewCanvas() },
                     onSelectCanvas = { canvasId -> viewModel.selectCanvas(canvasId) },
                     onRetryLoad = { viewModel.loadCanvases() },
+                    onUpdateDrawings = { elements -> viewModel.updateDrawingElements(elements) },
                 ) { noteId ->
                     navController.navigate("note_detail/$noteId")
                 }

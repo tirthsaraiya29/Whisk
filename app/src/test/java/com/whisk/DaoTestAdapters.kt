@@ -10,10 +10,12 @@ import com.whisk.data.local.TaskDao
 import com.whisk.data.local.TaskEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 
 /** Default no-op implementations keep focused fake DAOs aligned with production interfaces. */
 abstract class NoteDaoTestAdapter : NoteDao {
-    override fun getAllNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
+    override fun getAllNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = getAllNotes().map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
     override fun getAllNotes(): Flow<List<NoteEntity>> = flowOf(emptyList())
     override suspend fun getNoteById(id: String): NoteEntity? = null
     override suspend fun getNoteByTitle(title: String): NoteEntity? = null
@@ -36,26 +38,26 @@ abstract class NoteDaoTestAdapter : NoteDao {
     override fun getNotesByTypeId(typeId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
     override suspend fun getObjectsForPicker(query: String, typeId: String?, limit: Int): List<NoteEntity> = emptyList()
     override suspend fun updateObjectType(id: String, typeId: String): Int = 0
-    override fun getFavoriteNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
-    override fun getArchivedNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
-    override fun getTrashedNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
-    override fun getNotesByFolderAndVaultId(folder: String, vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
-    override fun searchNotesByVaultId(query: String, vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
-    override fun searchNotesFtsByVaultId(query: String, vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
-    override suspend fun getNoteByIdInVault(id: String, vaultId: String): NoteEntity? = null
-    override suspend fun getNoteByTitleInVault(title: String, vaultId: String): NoteEntity? = null
-    override suspend fun getAllNotesDirectByVaultId(vaultId: String): List<NoteEntity> = emptyList()
-    override fun getNotesByTypeIdInVault(typeId: String, vaultId: String): Flow<List<NoteEntity>> = flowOf(emptyList())
-    override suspend fun getObjectsForPickerInVault(query: String, typeId: String?, limit: Int, vaultId: String): List<NoteEntity> = emptyList()
-    override suspend fun getNoteCountByVaultId(vaultId: String): Int = 0
-    override suspend fun deleteNoteByIdInVault(id: String, vaultId: String): Int = 0
-    override suspend fun softDeleteNoteInVault(id: String, timestamp: Long, vaultId: String): Int = 0
-    override suspend fun restoreNoteInVault(id: String, vaultId: String): Int = 0
-    override suspend fun purgeOldTrashedNotesByVaultId(olderThanTimestamp: Long, vaultId: String): Int = 0
-    override suspend fun togglePinInVault(id: String, isPinned: Boolean, vaultId: String): Int = 0
-    override suspend fun updateAccentColorInVault(id: String, accentColor: String?, vaultId: String): Int = 0
-    override suspend fun updateObjectTypeInVault(id: String, typeId: String, vaultId: String): Int = 0
-    override suspend fun deleteAllNotesInVault(vaultId: String): Int = 0
+    override fun getFavoriteNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = getFavoriteNotes().map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
+    override fun getArchivedNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = getArchivedNotes().map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
+    override fun getTrashedNotesByVaultId(vaultId: String): Flow<List<NoteEntity>> = getTrashedNotes().map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
+    override fun getNotesByFolderAndVaultId(folder: String, vaultId: String): Flow<List<NoteEntity>> = getNotesByFolder(folder).map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
+    override fun searchNotesByVaultId(query: String, vaultId: String): Flow<List<NoteEntity>> = searchNotes(query).map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
+    override fun searchNotesFtsByVaultId(query: String, vaultId: String): Flow<List<NoteEntity>> = searchNotesFts(query).map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
+    override suspend fun getNoteByIdInVault(id: String, vaultId: String): NoteEntity? = getNoteById(id)?.takeIf { it.vaultId == null || it.vaultId == vaultId }
+    override suspend fun getNoteByTitleInVault(title: String, vaultId: String): NoteEntity? = getNoteByTitle(title)?.takeIf { it.vaultId == null || it.vaultId == vaultId }
+    override suspend fun getAllNotesDirectByVaultId(vaultId: String): List<NoteEntity> = getAllNotesDirect().filter { it.vaultId == null || it.vaultId == vaultId }
+    override fun getNotesByTypeIdInVault(typeId: String, vaultId: String): Flow<List<NoteEntity>> = getNotesByTypeId(typeId).map { notes -> notes.filter { it.vaultId == null || it.vaultId == vaultId } }
+    override suspend fun getObjectsForPickerInVault(query: String, typeId: String?, limit: Int, vaultId: String): List<NoteEntity> = getObjectsForPicker(query, typeId, limit).filter { it.vaultId == null || it.vaultId == vaultId }
+    override suspend fun getNoteCountByVaultId(vaultId: String): Int = getAllNotesDirectByVaultId(vaultId).count { !it.isArchived && it.deletedAt == null }
+    override suspend fun deleteNoteByIdInVault(id: String, vaultId: String): Int = if (getNoteByIdInVault(id, vaultId) != null) deleteNoteById(id) else 0
+    override suspend fun softDeleteNoteInVault(id: String, timestamp: Long, vaultId: String): Int = if (getNoteByIdInVault(id, vaultId) != null) softDeleteNote(id, timestamp) else 0
+    override suspend fun restoreNoteInVault(id: String, vaultId: String): Int = if (getNoteByIdInVault(id, vaultId) != null) restoreNote(id) else 0
+    override suspend fun purgeOldTrashedNotesByVaultId(olderThanTimestamp: Long, vaultId: String): Int = getTrashedNotes().first().filter { (it.vaultId == null || it.vaultId == vaultId) && (it.deletedAt ?: Long.MAX_VALUE) < olderThanTimestamp }.sumOf { deleteNoteById(it.id) }
+    override suspend fun togglePinInVault(id: String, isPinned: Boolean, vaultId: String): Int = if (getNoteByIdInVault(id, vaultId) != null) togglePin(id, isPinned) else 0
+    override suspend fun updateAccentColorInVault(id: String, accentColor: String?, vaultId: String): Int = if (getNoteByIdInVault(id, vaultId) != null) updateAccentColor(id, accentColor) else 0
+    override suspend fun updateObjectTypeInVault(id: String, typeId: String, vaultId: String): Int = if (getNoteByIdInVault(id, vaultId) != null) updateObjectType(id, typeId) else 0
+    override suspend fun deleteAllNotesInVault(vaultId: String): Int = getAllNotesDirectByVaultId(vaultId).sumOf { deleteNoteById(it.id) }
 }
 
 abstract class CanvasDaoTestAdapter : CanvasDao {
@@ -63,20 +65,20 @@ abstract class CanvasDaoTestAdapter : CanvasDao {
     override suspend fun getCanvasById(id: String): CanvasEntity? = null
     override suspend fun insertCanvas(canvas: CanvasEntity) {}
     override suspend fun deleteCanvas(id: String): Int = 0
-    override fun getAllCanvasesByVaultId(vaultId: String): Flow<List<CanvasEntity>> = flowOf(emptyList())
-    override suspend fun getCanvasByIdInVault(id: String, vaultId: String): CanvasEntity? = null
-    override suspend fun deleteCanvasInVault(id: String, vaultId: String): Int = 0
-    override suspend fun getAllCanvasesDirectByVaultId(vaultId: String): List<CanvasEntity> = emptyList()
-    override suspend fun deleteCanvasesByVaultId(vaultId: String): Int = 0
+    override fun getAllCanvasesByVaultId(vaultId: String): Flow<List<CanvasEntity>> = getAllCanvases().map { canvases -> canvases.filter { it.vaultId == vaultId } }
+    override suspend fun getCanvasByIdInVault(id: String, vaultId: String): CanvasEntity? = getCanvasById(id)?.takeIf { it.vaultId == vaultId }
+    override suspend fun deleteCanvasInVault(id: String, vaultId: String): Int = if (getCanvasByIdInVault(id, vaultId) != null) deleteCanvas(id) else 0
+    override suspend fun getAllCanvasesDirectByVaultId(vaultId: String): List<CanvasEntity> = getAllCanvases().first().filter { it.vaultId == vaultId }
+    override suspend fun deleteCanvasesByVaultId(vaultId: String): Int = getAllCanvasesDirectByVaultId(vaultId).sumOf { deleteCanvas(it.id) }
 }
 
 abstract class FolderDaoTestAdapter : FolderDao {
     override fun getAllFolders(): Flow<List<FolderEntity>> = flowOf(emptyList())
-    override fun getAllFoldersByVaultId(vaultId: String): Flow<List<FolderEntity>> = flowOf(emptyList())
-    override suspend fun getAllFoldersDirectByVaultId(vaultId: String): List<FolderEntity> = emptyList()
+    override fun getAllFoldersByVaultId(vaultId: String): Flow<List<FolderEntity>> = getAllFolders().map { folders -> folders.filter { it.vaultId == vaultId } }
+    override suspend fun getAllFoldersDirectByVaultId(vaultId: String): List<FolderEntity> = getAllFolders().first().filter { it.vaultId == vaultId }
     override suspend fun insertFolder(folder: FolderEntity) {}
     override suspend fun deleteFolder(id: String): Int = 0
-    override suspend fun deleteFoldersByVaultId(vaultId: String): Int = 0
+    override suspend fun deleteFoldersByVaultId(vaultId: String): Int = getAllFoldersDirectByVaultId(vaultId).sumOf { deleteFolder(it.id) }
 }
 
 abstract class TaskDaoTestAdapter : TaskDao {
@@ -87,7 +89,7 @@ abstract class TaskDaoTestAdapter : TaskDao {
     override suspend fun deleteTasksForNote(noteId: String): Int = 0
     override suspend fun getTaskById(id: String): TaskEntity? = null
     override suspend fun updateTaskStatus(id: String, isCompleted: Boolean): Int = 0
-    override fun getAllTasksByVaultId(vaultId: String): Flow<List<TaskEntity>> = flowOf(emptyList())
-    override suspend fun getTaskByIdInVault(id: String, vaultId: String): TaskEntity? = null
+    override fun getAllTasksByVaultId(vaultId: String): Flow<List<TaskEntity>> = getAllTasks()
+    override suspend fun getTaskByIdInVault(id: String, vaultId: String): TaskEntity? = getTaskById(id)
     override suspend fun deleteTasksByVaultId(vaultId: String): Int = 0
 }

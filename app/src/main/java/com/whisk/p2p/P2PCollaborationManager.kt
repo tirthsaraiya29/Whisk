@@ -200,34 +200,22 @@ class P2PCollaborationManager(
         const val MAX_NOTE_BODY_BYTES = 1 * 1024 * 1024
     }
 
-    private val authorizedPeerDeviceIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply {
-        if (!hasInjectedDeviceId) {
-            addAll(secureStorageManager.getSecret("p2p_authorized_peer_ids")
-                .split(",").map { it.trim() }.filter { it.isNotBlank() })
-        }
-    }
-
-    @Synchronized
-    private fun persistAuthorizedPeers() {
-        if (!hasInjectedDeviceId) {
-            secureStorageManager.saveSecret("p2p_authorized_peer_ids", authorizedPeerDeviceIds.sorted().joinToString(","))
-        }
-    }
-
+    /**
+     * ID-only authorization is deliberately disabled. The current transport does not bind
+     * the advertised device ID to a persistent cryptographic peer identity, so accepting an
+     * ID here would permit spoofing. A future pairing flow must pin keys/certificates first.
+     */
+    @Deprecated("ID-only peer authorization is insecure; P2P remains disabled until mutual pairing exists.")
     fun authorizePeerDevice(peerDeviceId: String) {
-        if (peerDeviceId.isBlank() || peerDeviceId == deviceId || peerDeviceId.length > 128) return
-        authorizedPeerDeviceIds.add(peerDeviceId)
-        persistAuthorizedPeers()
+        // Fail closed. Do not persist or trust caller-supplied device identifiers.
     }
 
+    @Deprecated("No cryptographically authenticated pairing exists yet.")
     fun revokePeerDevice(peerDeviceId: String) {
-        authorizedPeerDeviceIds.remove(peerDeviceId)
-        persistAuthorizedPeers()
+        // No-op: no peer IDs are trusted by this implementation.
     }
 
-    fun isPeerAuthorized(peerDeviceId: String): Boolean {
-        return peerDeviceId == deviceId || authorizedPeerDeviceIds.contains(peerDeviceId)
-    }
+    fun isPeerAuthorized(peerDeviceId: String): Boolean = false
 
     private fun readBoundedLine(input: InputStream, maxBytes: Int): String? {
         val bytes = ByteArrayOutputStream()

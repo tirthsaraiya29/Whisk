@@ -43,7 +43,7 @@ data class NoteEntity(
         return Note(
             id = id,
             title = title,
-            body = if (isLocked) WhiskVaultKeyStore.decryptLockedContent(body) else body,
+            body = if (isLocked) WhiskVaultKeyStore.decryptLockedContent(body, noteId = id, vaultId = vaultId.orEmpty()) else body,
             createdAt = createdAt,
             updatedAt = updatedAt,
             folder = folder,
@@ -71,7 +71,7 @@ data class NoteEntity(
             return NoteEntity(
                 id = note.id,
                 title = note.title,
-                body = if (note.isLocked) WhiskVaultKeyStore.encryptLockedContent(note.body) else note.body,
+                body = if (note.isLocked) WhiskVaultKeyStore.encryptLockedContent(note.body, noteId = note.id, vaultId = note.vaultId.orEmpty()) else note.body,
                 createdAt = note.createdAt,
                 updatedAt = note.updatedAt,
                 folder = note.folder,

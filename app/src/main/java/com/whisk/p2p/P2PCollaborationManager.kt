@@ -229,14 +229,14 @@ class P2PCollaborationManager(
                 if (bytes.size() == 0) return null
                 break
             }
-            if (next == '\\n'.code) break
+            if (next == '\n'.code) break
             if (bytes.size() >= maxBytes) {
                 throw IllegalStateException("Incoming P2P payload line exceeded maximum allowed size of $maxBytes bytes")
             }
             bytes.write(next)
         }
         val payload = bytes.toByteArray().let { data ->
-            if (data.isNotEmpty() && data.last() == '\\r'.code.toByte()) data.copyOf(data.size - 1) else data
+            if (data.isNotEmpty() && data.last() == '\r'.code.toByte()) data.copyOf(data.size - 1) else data
         }
         return Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)

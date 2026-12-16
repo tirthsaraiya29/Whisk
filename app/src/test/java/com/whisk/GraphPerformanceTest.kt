@@ -14,7 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import kotlin.system.measureTimeMillis
 
-class FakeNoteDaoForGraph(private val notes: List<NoteEntity>) : NoteDao {
+class FakeNoteDaoForGraph(private val notes: List<NoteEntity>) : NoteDaoTestAdapter() {
     override fun getAllNotes(): Flow<List<NoteEntity>> = flowOf(notes)
     override suspend fun getAllNotesDirect(): List<NoteEntity> = notes
     override fun getFavoriteNotes(): Flow<List<NoteEntity>> = flowOf(emptyList())

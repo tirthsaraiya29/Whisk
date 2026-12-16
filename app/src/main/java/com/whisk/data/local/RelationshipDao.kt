@@ -31,4 +31,6 @@ interface RelationshipDao {
 
     @Query("DELETE FROM object_relationships WHERE sourceObjectId = :objectId OR targetObjectId = :objectId")
     suspend fun deleteRelationshipsForObject(objectId: String): Int
+    @Query("DELETE FROM object_relationships WHERE sourceObjectId IN (SELECT id FROM notes WHERE vaultId = :vaultId) OR targetObjectId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deleteRelationshipsByVaultId(vaultId: String): Int
 }

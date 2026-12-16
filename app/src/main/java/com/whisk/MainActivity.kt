@@ -233,7 +233,10 @@ class MainActivity : FragmentActivity() {
         localGemmaManager = LocalGemmaManager(this)
         remoteAiManager = RemoteAiManager()
 
-        val knowledgeAnalysisEngine = com.whisk.domain.rag.intelligence.KnowledgeAnalysisEngine(database.noteDao())
+        val knowledgeAnalysisEngine = com.whisk.domain.rag.intelligence.KnowledgeAnalysisEngine(
+            database.noteDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
 
         documentIndexer = DocumentIndexer(
             database.noteDao(),

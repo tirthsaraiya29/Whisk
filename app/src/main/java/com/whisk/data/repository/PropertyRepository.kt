@@ -13,10 +13,13 @@ import com.whisk.domain.model.PropertyType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.collect
 
 class PropertyRepository(
     private val propertyDao: PropertyDao,
     private val noteDao: NoteDao,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     val allPropertyDefinitions: Flow<List<PropertyDefinition>> =
@@ -93,32 +96,29 @@ class PropertyRepository(
         }
     }
 
-    fun getPropertyItemsForNote(noteId: String): Flow<List<NotePropertyItem>> {
-        return combine(
+    fun getPropertyItemsForNote(noteId: String): Flow<List<NotePropertyItem>> = flow {
+        val vaultId = activeVaultIdProvider()
+        if (noteDao.getNoteByIdInVault(noteId, vaultId) == null) {
+            emit(emptyList())
+            return@flow
+        }
+        combine(
             nonArchivedPropertyDefinitions,
             propertyDao.getPropertyValuesForNote(noteId),
         ) { definitions, valueEntities ->
             val valueMap = valueEntities.associateBy { it.propertyDefinitionId }
             definitions.map { def ->
-                val valEntity = valueMap[def.id]
-                val domainValue = valEntity?.toDomain()
-
-                var relatedTitle: String? = null
-                if (def.type == PropertyType.RELATION && domainValue?.textValue != null) {
-                    val targetNote = noteDao.getNoteById(domainValue.textValue)
-                    relatedTitle = targetNote?.title ?: "Note not found"
-                }
-
-                NotePropertyItem(
-                    definition = def,
-                    value = domainValue,
-                    relatedNoteTitle = relatedTitle,
-                )
+                val domainValue = valueMap[def.id]?.toDomain()
+                val relatedTitle = if (def.type == PropertyType.RELATION && domainValue?.textValue != null) {
+                    noteDao.getNoteByIdInVault(domainValue.textValue, vaultId)?.title ?: "Note not found"
+                } else null
+                NotePropertyItem(definition = def, value = domainValue, relatedNoteTitle = relatedTitle)
             }
-        }
+        }.collect { emit(it) }
     }
 
     suspend fun saveNotePropertyValue(value: NotePropertyValue) {
+        if (noteDao.getNoteByIdInVault(value.noteId, activeVaultIdProvider()) == null) return
         val definition = propertyDao.getPropertyDefinitionById(value.propertyDefinitionId)?.toDomain()
             ?: return
 
@@ -174,7 +174,9 @@ class PropertyRepository(
     }
 
     suspend fun deleteNotePropertyValue(noteId: String, propertyDefinitionId: String) {
-        propertyDao.deleteNotePropertyValue(noteId, propertyDefinitionId)
+        if (noteDao.getNoteByIdInVault(noteId, activeVaultIdProvider()) != null) {
+            propertyDao.deleteNotePropertyValue(noteId, propertyDefinitionId)
+        }
     }
 
     private suspend fun sanitizePropertyValuesForDefinition(definition: PropertyDefinition) {
@@ -257,6 +259,7 @@ class PropertyRepository(
             if (matchingIds.isEmpty()) break
         }
 
-        return matchingIds?.toList() ?: emptyList()
+        val activeNoteIds = noteDao.getAllNotesDirectByVaultId(activeVaultIdProvider()).map { it.id }.toSet()
+        return (matchingIds ?: emptySet()).intersect(activeNoteIds).toList()
     }
 }

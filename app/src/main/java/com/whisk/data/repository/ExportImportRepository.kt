@@ -324,6 +324,7 @@ class ExportImportRepository(
 
     suspend fun exportVaultToZip(outputStream: OutputStream) = withContext(Dispatchers.IO) {
         val activeVaultId = activeVaultIdProvider()
+        require(activeVaultId != "__vault_locked__") { "Cannot export a locked or unavailable vault" }
         val activeProvider = embeddingModelManager?.getActiveProvider()
         val currentModelId = activeProvider?.modelId ?: "whisk-minilm-l6-v2-384d-v1"
         val currentDimensions = activeProvider?.dimensions ?: 384
@@ -638,7 +639,7 @@ class ExportImportRepository(
                             deletedAt = n.deletedAt,
                             accentColor = n.accentColor,
                             isLocked = n.isLocked,
-                            vaultId = activeVaultIdProvider(),
+                            vaultId = targetVaultId,
                         ),
                     )
                     importedCount++

@@ -62,9 +62,9 @@ class NotesRepository(
     val folders: Flow<List<Folder>> = activeVaultId.flatMapLatest { folderDao.getAllFoldersByVaultId(it) }
         .map { entities -> entities.map { (id, name, parentId) -> Folder(id = id, name = name, parentId = parentId) } }
 
-    val allTasks: Flow<List<TaskItem>> = taskDao.getAllTasks().map { entities ->
-        entities.map { it.toDomain() }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allTasks: Flow<List<TaskItem>> = activeVaultId.flatMapLatest { taskDao.getAllTasksByVaultId(it) }
+        .map { entities -> entities.map { it.toDomain() } }
 
     fun getNotesByTypeId(typeId: String): Flow<List<Note>> {
         return activeVaultId.flatMapLatest { vaultId ->
@@ -312,9 +312,8 @@ class NotesRepository(
     }
 
     suspend fun toggleTaskStatus(taskId: String, targetStatus: Boolean? = null) {
-        val task = taskDao.getTaskById(taskId) ?: return
         val vaultId = activeVaultId.first()
-        if (noteDao.getNoteByIdInVault(task.noteId, vaultId) == null) return
+        val task = taskDao.getTaskByIdInVault(taskId, vaultId) ?: return
         val newStatus = targetStatus ?: !task.isCompleted
         taskDao.updateTaskStatus(taskId, newStatus)
         if (newStatus) {

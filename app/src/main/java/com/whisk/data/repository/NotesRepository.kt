@@ -342,25 +342,23 @@ class NotesRepository(
     suspend fun toggleTaskStatus(taskId: String, targetStatus: Boolean? = null) {
         val vaultId = currentVaultIdOrNull() ?: return
         val task = taskDao.getTaskByIdInVault(taskId, vaultId) ?: return
-        val newStatus = targetStatus ?: !task.isCompleted
-        taskDao.updateTaskStatus(taskId, newStatus)
-        if (newStatus) {
-            taskSchedulerManager?.cancelTaskReminder(taskId)
-        }
-
-        // Sync Markdown body of note
-        val vaultId = currentVaultIdOrNull() ?: return
         val noteEntity = noteDao.getNoteByIdInVault(task.noteId, vaultId) ?: return
+        if (noteEntity.isLocked || noteEntity.tags.split(",").any {
+                it.trim().equals("locked", true) || it.trim().equals("secret", true)
+            }
+        ) return
+
+        val newStatus = targetStatus ?: !task.isCompleted
         val lines = noteEntity.body.lines().toMutableList()
-        if ((task.lineNumber in 1..lines.size)) {
-            val lineIdx = task.lineNumber - 1
-            val line = lines[lineIdx]
-            val newCheck = if (newStatus) "- [x]" else "- [ ]"
-            val updatedLine = line.replace(Regex("^\\s*-\\s*\\[([ xX])\\]"), newCheck)
-            lines[lineIdx] = updatedLine
-            val updatedEntity = noteEntity.copy(body = lines.joinToString("\n"), updatedAt = System.currentTimeMillis())
-            noteDao.insertNote(updatedEntity)
-        }
+        if (task.lineNumber !in 1..lines.size) return
+        val lineIdx = task.lineNumber - 1
+        val line = lines[lineIdx]
+        val newCheck = if (newStatus) "- [x]" else "- [ ]"
+        val updatedLine = line.replace(Regex("^\\s*-\\s*\\[([ xX])\\]"), newCheck)
+        lines[lineIdx] = updatedLine
+        noteDao.insertNote(noteEntity.copy(body = lines.joinToString("\n"), updatedAt = System.currentTimeMillis()))
+        taskDao.updateTaskStatus(taskId, newStatus)
+        if (newStatus) taskSchedulerManager?.cancelTaskReminder(taskId)
     }
 
     private suspend fun syncTasksForNote(note: Note) {

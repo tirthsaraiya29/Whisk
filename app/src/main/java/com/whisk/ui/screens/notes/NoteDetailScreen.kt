@@ -222,8 +222,14 @@ fun NoteDetailScreen(
                                         } else {
                                             Toast.makeText(context, "Strong biometric authentication is unavailable", Toast.LENGTH_SHORT).show()
                                         }
+                                    } else if (com.whisk.security.BiometricAuthHelper.isBiometricAvailable(context)) {
+                                        com.whisk.security.BiometricAuthHelper.promptBiometricAuth(
+                                            context = context,
+                                            onSuccess = onToggleBiometricLock,
+                                            onError = { err -> Toast.makeText(context, err, Toast.LENGTH_SHORT).show() },
+                                        )
                                     } else {
-                                        onToggleBiometricLock()
+                                        Toast.makeText(context, "Strong biometric authentication is unavailable", Toast.LENGTH_SHORT).show()
                                     }
                                 },
                             )

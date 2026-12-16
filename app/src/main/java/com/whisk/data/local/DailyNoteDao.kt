@@ -25,4 +25,6 @@ interface DailyNoteDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertDailyNoteMetadata(metadata: DailyNoteMetadataEntity): Long
+    @Query("DELETE FROM daily_note_metadata WHERE noteId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deleteDailyNotesByVaultId(vaultId: String): Int
 }

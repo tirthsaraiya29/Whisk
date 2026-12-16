@@ -4,6 +4,7 @@ import com.whisk.data.local.CanvasDao
 import com.whisk.data.local.CanvasEntity
 import com.whisk.domain.model.CanvasCard
 import com.whisk.domain.model.CanvasConnection
+import com.whisk.domain.model.CanvasDrawingElement
 import com.whisk.domain.model.SpatialCanvas
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -31,11 +32,15 @@ class CanvasRepository(
         val connections: List<CanvasConnection> = runCatching {
             json.decodeFromString<List<CanvasConnection>>(entity.connectionsJson)
         }.getOrDefault(emptyList())
+        val drawings: List<CanvasDrawingElement> = runCatching {
+            json.decodeFromString<List<CanvasDrawingElement>>(entity.drawingsJson)
+        }.getOrDefault(emptyList())
         return SpatialCanvas(
             id = entity.id,
             title = entity.title,
             cards = cards,
             connections = connections,
+            drawings = drawings,
             updatedAt = entity.updatedAt,
         )
     }
@@ -57,6 +62,7 @@ class CanvasRepository(
                 title = canvas.title,
                 cardsJson = json.encodeToString(canvas.cards),
                 connectionsJson = json.encodeToString(canvas.connections),
+                drawingsJson = json.encodeToString(canvas.drawings),
                 updatedAt = System.currentTimeMillis(),
                 vaultId = vaultId,
             ),

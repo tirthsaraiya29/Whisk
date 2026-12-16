@@ -72,11 +72,12 @@ data class P2PUiState(
 class P2PCollaborationManager(
     private val context: Context,
     private val notesRepository: NotesRepository,
-    configuredDeviceId: String? = null,
+    deviceId: String? = null,
     private val deviceName: String = "${Build.MANUFACTURER} ${Build.MODEL}",
 ) {
+    private val hasInjectedDeviceId = !deviceId.isNullOrBlank()
     private val secureStorageManager by lazy { SecureStorageManager(context) }
-    private val deviceId: String = configuredDeviceId?.takeIf { it.isNotBlank() }
+    private val deviceId: String = deviceId?.takeIf { it.isNotBlank() }
         ?: secureStorageManager.getSecret("p2p_device_id").ifBlank {
             UUID.randomUUID().toString().also { secureStorageManager.saveSecret("p2p_device_id", it) }
         }
@@ -197,13 +198,17 @@ class P2PCollaborationManager(
     }
 
     private val authorizedPeerDeviceIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply {
-        addAll(secureStorageManager.getSecret("p2p_authorized_peer_ids")
-            .split(",").map { it.trim() }.filter { it.isNotBlank() })
+        if (!hasInjectedDeviceId) {
+            addAll(secureStorageManager.getSecret("p2p_authorized_peer_ids")
+                .split(",").map { it.trim() }.filter { it.isNotBlank() })
+        }
     }
 
     @Synchronized
     private fun persistAuthorizedPeers() {
-        secureStorageManager.saveSecret("p2p_authorized_peer_ids", authorizedPeerDeviceIds.sorted().joinToString(","))
+        if (!hasInjectedDeviceId) {
+            secureStorageManager.saveSecret("p2p_authorized_peer_ids", authorizedPeerDeviceIds.sorted().joinToString(","))
+        }
     }
 
     fun authorizePeerDevice(peerDeviceId: String) {

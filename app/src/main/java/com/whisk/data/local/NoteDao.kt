@@ -129,4 +129,25 @@ interface NoteDao {
 
     @Query("SELECT COUNT(*) FROM notes WHERE vaultId = :vaultId AND isArchived = 0 AND deletedAt IS NULL")
     suspend fun getNoteCountByVaultId(vaultId: String): Int
+
+    @Query("DELETE FROM notes WHERE id = :id AND vaultId = :vaultId")
+    suspend fun deleteNoteByIdInVault(id: String, vaultId: String): Int
+
+    @Query("UPDATE notes SET deletedAt = :timestamp WHERE id = :id AND vaultId = :vaultId")
+    suspend fun softDeleteNoteInVault(id: String, timestamp: Long, vaultId: String): Int
+
+    @Query("UPDATE notes SET deletedAt = NULL WHERE id = :id AND vaultId = :vaultId")
+    suspend fun restoreNoteInVault(id: String, vaultId: String): Int
+
+    @Query("DELETE FROM notes WHERE vaultId = :vaultId AND deletedAt IS NOT NULL AND deletedAt < :olderThanTimestamp")
+    suspend fun purgeOldTrashedNotesByVaultId(olderThanTimestamp: Long, vaultId: String): Int
+
+    @Query("UPDATE notes SET isPinned = :isPinned WHERE id = :id AND vaultId = :vaultId")
+    suspend fun togglePinInVault(id: String, isPinned: Boolean, vaultId: String): Int
+
+    @Query("UPDATE notes SET accentColor = :accentColor WHERE id = :id AND vaultId = :vaultId")
+    suspend fun updateAccentColorInVault(id: String, accentColor: String?, vaultId: String): Int
+
+    @Query("UPDATE notes SET typeId = :typeId WHERE id = :id AND vaultId = :vaultId")
+    suspend fun updateObjectTypeInVault(id: String, typeId: String, vaultId: String): Int
 }

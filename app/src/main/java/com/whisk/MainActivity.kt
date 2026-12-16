@@ -187,7 +187,7 @@ class MainActivity : FragmentActivity() {
         objectTypeRepository = ObjectTypeRepository(database.objectTypeDao(), database.noteDao(), database.propertyDao())
         relationshipRepository = RelationshipRepository(database.relationshipDao(), database.noteDao(), database.objectTypeDao())
         graphRepository = GraphRepository(database.noteDao(), database.relationshipDao())
-        canvasRepository = CanvasRepository(database.canvasDao())
+        canvasRepository = CanvasRepository(database.canvasDao(), multiVaultManager.activeVault.map { it?.id ?: "vault_personal" })
         gitHubRepository = GitHubRepository()
 
         val mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub(notesRepository)

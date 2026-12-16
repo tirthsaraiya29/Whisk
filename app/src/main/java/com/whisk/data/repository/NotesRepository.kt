@@ -221,7 +221,7 @@ class NotesRepository(
         val links = mutableListOf<NoteLink>()
         for (match in matches) {
             val title = match.groupValues[1].trim()
-            val vaultId = currentVaultIdOrNull() ?: return@withContext emptyList()
+            val vaultId = currentVaultIdOrNull() ?: return emptyList()
             val target = noteDao.getNoteByTitleInVault(title, vaultId)
             links.add(
                 NoteLink(

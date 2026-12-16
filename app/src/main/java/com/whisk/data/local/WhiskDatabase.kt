@@ -34,7 +34,7 @@ import com.whisk.data.local.rag.IndexingStateEntity
         EmbeddingVectorEntity::class,
         IndexingStateEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = false,
 )
 abstract class WhiskDatabase : RoomDatabase() {
@@ -348,6 +348,16 @@ abstract class WhiskDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Notes created before multi-vault support belong to the original personal vault.
+                db.execSQL("UPDATE notes SET vaultId = 'vault_personal' WHERE vaultId IS NULL OR TRIM(vaultId) = ''")
+                db.execSQL("UPDATE folders SET vaultId = 'vault_personal' WHERE vaultId IS NULL OR TRIM(vaultId) = ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_vaultId ON notes(vaultId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_folders_vaultId ON folders(vaultId)")
+            }
+        }
+
         fun getDatabase(context: Context): WhiskDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -355,8 +365,7 @@ abstract class WhiskDatabase : RoomDatabase() {
                     WhiskDatabase::class.java,
                     "whisk_database",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
-                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .build()
                 INSTANCE = instance
                 instance

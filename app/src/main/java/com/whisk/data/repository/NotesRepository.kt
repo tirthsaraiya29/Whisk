@@ -140,7 +140,7 @@ class NotesRepository(
             entity.copy(body = existing.body)
         } else entity
         noteDao.insertNote(safeEntity)
-        syncTasksForNote(note)
+        if (!note.isLocked) syncTasksForNote(note)
         if (note.isArchived) {
             vectorRepository?.deleteObjectVectors(note.id)
             indexingRepository?.deleteIndexingState(note.id)

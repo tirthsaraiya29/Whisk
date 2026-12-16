@@ -51,8 +51,9 @@ class McpRepositoryTest {
     fun testPendingApprovalObservableStateBeforeUiSubscription() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
         val endpoint = McpRepository.BUILTIN_HUB_URL
         val repository = McpRepository(mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub())
-        assertTrue(repository.connectAndDiscoverTools(endpoint))
+        assertTrue("Built-in hub should connect", repository.connectAndDiscoverTools(endpoint))
         val toolName = "create_vault_note"
+        assertTrue("Write tools must require approval", repository.requiresApproval(endpoint, toolName))
         val argsJson = """{"title":"Security Fix","body":"test"}"""
 
         // Invoke a discovered write tool asynchronously (will pause waiting for user approval).
@@ -77,7 +78,7 @@ class McpRepositoryTest {
 
         val result = invokeDeferred.await()
         // The approval is consumed, but execution fails closed because this test has no vault repository.
-        assertTrue(result.contains("Vault access is unavailable"))
+        assertTrue("Approved built-in call should fail closed without a vault repository; got: $result", result.contains("Vault access is unavailable"))
     }
 
     @Test

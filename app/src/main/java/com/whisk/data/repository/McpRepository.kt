@@ -16,6 +16,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -515,10 +518,31 @@ class McpRepository(
 
             val jsonRpcId = UUID.randomUUID().toString()
             val cleanArgs = argumentsJson.ifBlank { "{}" }
-            val payload = """{"jsonrpc":"2.0","id":"$jsonRpcId","method":"tools/call","params":{"name":"$toolName","arguments":$cleanArgs}}"""
+            val parsedArguments = try {
+                jsonParser.parseToJsonElement(cleanArgs) as? JsonObject
+                    ?: throw IllegalArgumentException("Tool arguments must be a JSON object")
+            } catch (e: Exception) {
+                val error = "Invalid MCP tool arguments: ${e.message}"
+                val updatedLog = initialLog.copy(status = "FAILED", result = error)
+                _executionLogs.value = _executionLogs.value.map { if (it.id == requestId) updatedLog else it }
+                return@withContext error
+            }
+            val payload = buildJsonObject {
+                put("jsonrpc", JsonPrimitive("2.0"))
+                put("id", JsonPrimitive(jsonRpcId))
+                put("method", JsonPrimitive("tools/call"))
+                put("params", buildJsonObject {
+                    put("name", JsonPrimitive(toolName))
+                    put("arguments", parsedArguments)
+                })
+            }.toString()
 
             val body = payload.toRequestBody("application/json".toMediaType())
-            val request = Request.Builder().url(endpointUrl).post(body).build()
+            val requestBuilder = Request.Builder().url(endpointUrl).post(body)
+            serverSessionIds[endpointUrl]?.let { requestBuilder.header("Mcp-Session-Id", it) }
+            val authToken = secureStorageManager?.getSecret("mcp_auth_$endpointUrl", "")
+            if (!authToken.isNullOrBlank()) requestBuilder.header("Authorization", "Bearer $authToken")
+            val request = requestBuilder.build()
             val call = client.newCall(request)
 
             val response = try {

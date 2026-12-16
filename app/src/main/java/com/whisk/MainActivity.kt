@@ -187,7 +187,11 @@ class MainActivity : FragmentActivity() {
         propertyRepository = PropertyRepository(database.propertyDao(), database.noteDao())
         objectTypeRepository = ObjectTypeRepository(database.objectTypeDao(), database.noteDao(), database.propertyDao())
         relationshipRepository = RelationshipRepository(database.relationshipDao(), database.noteDao(), database.objectTypeDao())
-        graphRepository = GraphRepository(database.noteDao(), database.relationshipDao())
+        graphRepository = GraphRepository(
+            database.noteDao(),
+            database.relationshipDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.id ?: "vault_personal" },
+        )
         canvasRepository = CanvasRepository(database.canvasDao(), multiVaultManager.activeVault.map { it?.id ?: "vault_personal" })
         gitHubRepository = GitHubRepository()
 

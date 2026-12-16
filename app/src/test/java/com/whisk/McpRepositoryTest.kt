@@ -5,6 +5,7 @@ import com.whisk.data.repository.McpRepository
 import com.whisk.domain.model.McpTool
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,29 +57,21 @@ class McpRepositoryTest {
         assertTrue("Write tools must require approval", repository.requiresApproval(endpoint, toolName))
         val argsJson = """{"title":"Security Fix","body":"test"}"""
 
-        // Invoke a discovered write tool asynchronously (will pause waiting for user approval).
         val invokeDeferred = async {
-            repository.invokeTool(endpoint, toolName, argsJson, timeoutMs = 5000L)
+            repository.invokeTool(endpoint, toolName, argsJson, timeoutMs = 10_000L)
         }
-
-        // Wait until pending request is posted
-        var pendingRequests = repository.pendingApprovalRequests.value
-        var attempts = 0
-        while (pendingRequests.isEmpty() && attempts < 20) {
-            kotlinx.coroutines.delay(50)
-            pendingRequests = repository.pendingApprovalRequests.value
-            attempts++
+        val pendingRequests = kotlinx.coroutines.withTimeout(4_000L) {
+            repository.pendingApprovalRequests.first { it.isNotEmpty() }
         }
-
         assertEquals(1, pendingRequests.size)
         assertEquals(toolName, pendingRequests.first().toolName)
 
-        // Resolve approval
         repository.resolveApproval(pendingRequests.first().id, approved = true)
-
         val result = invokeDeferred.await()
-        // The approval is consumed, but execution fails closed because this test has no vault repository.
-        assertTrue("Approved built-in call should fail closed without a vault repository; got: $result", result.contains("Vault access is unavailable"))
+        assertTrue(
+            "Approved built-in call should fail closed without a vault repository; got: $result",
+            result.contains("Vault access is unavailable"),
+        )
     }
 
     @Test

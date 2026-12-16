@@ -122,7 +122,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 1. **Strong biometric requirement**: Locked-note access requires strong biometric authentication and a supported Android Keystore implementation. Device PIN/pattern fallback is intentionally not advertised as equivalent to biometric authorization.
 2. **Legacy locked-note recovery**: Older builds could silently store plaintext after an encryption failure. Those records are not automatically treated as ciphertext; recover their content before upgrading. Legacy encrypted records require their original Keystore key to remain available.
-3. **P2P transport**: Peer identity and authorization metadata persist, and unpaired outbound sync is rejected. However, the current self-signed TLS transport does not yet provide cryptographically authenticated mutual device pairing. P2P should not be treated as production-grade until certificate/key pinning and an explicit pairing flow are implemented.
+3. **P2P transport**: Synchronization currently fails closed because the self-signed TLS transport does not provide cryptographically authenticated mutual device pairing. Peer discovery may be used for diagnostics, but note transfer remains disabled until certificate/key pinning and an explicit pairing flow are implemented.
 4. **On-device LLM memory**: Local model memory and performance depend on the selected model and device hardware.
 
 ---

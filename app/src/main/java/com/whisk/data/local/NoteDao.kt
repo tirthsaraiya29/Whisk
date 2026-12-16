@@ -150,4 +150,6 @@ interface NoteDao {
 
     @Query("UPDATE notes SET typeId = :typeId WHERE id = :id AND vaultId = :vaultId")
     suspend fun updateObjectTypeInVault(id: String, typeId: String, vaultId: String): Int
+    @Query("DELETE FROM notes WHERE vaultId = :vaultId")
+    suspend fun deleteAllNotesInVault(vaultId: String): Int
 }

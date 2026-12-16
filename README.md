@@ -120,9 +120,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Known Limitations
 
-1. **Biometric Hardware Requirement**: Devices without biometric hardware or configured PIN/pattern fall back to locked note status indicators until an authenticator is registered.
-2. **On-Device LLM Memory**: Running local Gemma 4 E2B models requires 1.5 GB free RAM and 1.5 GB storage space on device for GPU/CPU inference.
-3. **P2P Sync**: Peer-to-peer sync requires local Wi-Fi NSD discovery and explicit per-device pairing before note synchronization.
+1. **Strong biometric requirement**: Locked-note access requires strong biometric authentication and a supported Android Keystore implementation. Device PIN/pattern fallback is intentionally not advertised as equivalent to biometric authorization.
+2. **Legacy locked-note recovery**: Older builds could silently store plaintext after an encryption failure. Those records are not automatically treated as ciphertext; recover their content before upgrading. Legacy encrypted records require their original Keystore key to remain available.
+3. **P2P transport**: Peer identity and authorization metadata persist, and unpaired outbound sync is rejected. However, the current self-signed TLS transport does not yet provide cryptographically authenticated mutual device pairing. P2P should not be treated as production-grade until certificate/key pinning and an explicit pairing flow are implemented.
+4. **On-device LLM memory**: Local model memory and performance depend on the selected model and device hardware.
 
 ---
 

@@ -35,7 +35,7 @@ import com.whisk.data.local.rag.IndexingStateEntity
         IndexingStateEntity::class,
     ],
     version = 15,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class WhiskDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao

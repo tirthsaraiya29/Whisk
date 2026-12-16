@@ -22,4 +22,6 @@ interface FolderDao {
 
     @Query("DELETE FROM folders WHERE id = :id")
     suspend fun deleteFolder(id: String): Int
+    @Query("DELETE FROM folders WHERE vaultId = :vaultId")
+    suspend fun deleteFoldersByVaultId(vaultId: String): Int
 }

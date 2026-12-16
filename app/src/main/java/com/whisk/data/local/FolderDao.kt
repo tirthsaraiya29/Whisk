@@ -11,6 +11,12 @@ interface FolderDao {
     @Query("SELECT * FROM folders ORDER BY name ASC")
     fun getAllFolders(): Flow<List<FolderEntity>>
 
+    @Query("SELECT * FROM folders WHERE vaultId = :vaultId ORDER BY name ASC")
+    fun getAllFoldersByVaultId(vaultId: String): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM folders WHERE vaultId = :vaultId")
+    suspend fun getAllFoldersDirectByVaultId(vaultId: String): List<FolderEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFolder(folder: FolderEntity)
 

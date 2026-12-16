@@ -46,12 +46,15 @@ class CanvasRepository(
     }
 
     suspend fun getCanvasById(id: String): SpatialCanvas? {
-        val entity = canvasDao.getCanvasByIdInVault(id, activeVaultId.first()) ?: return null
+        val vaultId = activeVaultId.first()
+        if (vaultId == "__vault_locked__") return null
+        val entity = canvasDao.getCanvasByIdInVault(id, vaultId) ?: return null
         return toDomain(entity)
     }
 
     suspend fun saveCanvas(canvas: SpatialCanvas) {
         val vaultId = activeVaultId.first()
+        require(vaultId != "__vault_locked__") { "Cannot modify a canvas while its vault is locked" }
         val existing = canvasDao.getCanvasById(id = canvas.id)
         require(existing == null || existing.vaultId == vaultId) {
             "Cannot overwrite a canvas owned by another vault"
@@ -70,6 +73,7 @@ class CanvasRepository(
     }
 
     suspend fun deleteCanvas(id: String) {
-        canvasDao.deleteCanvasInVault(id, activeVaultId.first())
+        val vaultId = activeVaultId.first()
+        if (vaultId != "__vault_locked__") canvasDao.deleteCanvasInVault(id, vaultId)
     }
 }

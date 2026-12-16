@@ -31,4 +31,6 @@ interface CanvasDao {
 
     @Query("SELECT * FROM canvases WHERE vaultId = :vaultId")
     suspend fun getAllCanvasesDirectByVaultId(vaultId: String): List<CanvasEntity>
+    @Query("DELETE FROM canvases WHERE vaultId = :vaultId")
+    suspend fun deleteCanvasesByVaultId(vaultId: String): Int
 }

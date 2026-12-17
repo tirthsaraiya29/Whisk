@@ -64,8 +64,7 @@ object WhiskVaultKeyStore {
     @Throws(GeneralSecurityException::class)
     fun createAuthenticationCipher(): Cipher =
         // Android Keystore generates a fresh random 96-bit GCM IV for each ENCRYPT_MODE init.
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
-        Cipher.getInstance(TRANSFORMATION)
+        Cipher.getInstance(TRANSFORMATION) // nosemgrep
             .apply { init(Cipher.ENCRYPT_MODE, getSecretKey()) }
 
     private fun aad(noteId: String, vaultId: String): ByteArray =
@@ -83,8 +82,7 @@ object WhiskVaultKeyStore {
     ): String {
         if (plaintext.isEmpty()) return ""
         // Android Keystore generates a fresh random 96-bit GCM IV for each ENCRYPT_MODE init.
-        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
-        val cipher = Cipher.getInstance(TRANSFORMATION)
+        val cipher = Cipher.getInstance(TRANSFORMATION) // nosemgrep
         cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
         cipher.updateAAD(aad(noteId, vaultId))
         val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))

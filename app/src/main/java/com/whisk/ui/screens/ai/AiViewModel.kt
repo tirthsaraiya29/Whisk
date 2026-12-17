@@ -285,7 +285,7 @@ class AiViewModel(
         return cleanTitle.ifBlank { "AI CHAT" }
     }
 
-    private fun persistCurrentSession() {
+    private suspend fun persistCurrentSession() {
         val currentMsgs = _messages.value
         val sessionId = _activeSessionId.value ?: return
         val sessionTitle = _activeSessionTitle.value
@@ -298,16 +298,14 @@ class AiViewModel(
             messages = currentMsgs,
         )
 
-        viewModelScope.launch {
-            try {
-                chatRepository.saveSession(
-                    session = currentSession,
-                    provider = config.providerType.name,
-                    model = config.selectedModel,
-                    contextRef = _contextPayload.value.activeNote?.id,
-                )
-            } catch (_: Exception) {}
-        }
+        try {
+            chatRepository.saveSession(
+                session = currentSession,
+                provider = config.providerType.name,
+                model = config.selectedModel,
+                contextRef = _contextPayload.value.activeNote?.id,
+            )
+        } catch (_: Exception) {}
     }
 
     fun sendMessage(userText: String) {
@@ -344,11 +342,11 @@ class AiViewModel(
         val config = uiState.value.config
 
         generationJob = viewModelScope.launch {
-            // Await initial message persistence before starting stream pipeline
+            // Await session creation and initial message persistence
             try {
+                persistCurrentSession()
                 chatRepository.saveMessage(currentSessionId, userMsg)
                 chatRepository.saveMessage(currentSessionId, initialAssistantMsg)
-                persistCurrentSession()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _isGenerating.value = false
@@ -481,7 +479,9 @@ class AiViewModel(
         generationJob = null
         jobToCancel?.cancel()
         _isGenerating.value = false
-        persistCurrentSession()
+        viewModelScope.launch {
+            persistCurrentSession()
+        }
     }
 
     fun startNewSession() {

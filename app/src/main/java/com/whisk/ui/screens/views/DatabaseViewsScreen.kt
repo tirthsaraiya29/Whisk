@@ -79,8 +79,8 @@ fun DatabaseViewsScreen(
     Scaffold(
         topBar = {
             WhiskTopBar(
-                title = "Database Views",
-                subtitle = "${state.filteredNotes.size} objects • View: ${activeView.name}",
+                title = "Views",
+                subtitle = "${state.filteredNotes.size} notes • ${activeView.name}",
                 onMenuClick = onMenuClick,
                 actions = {
                     IconButton(
@@ -140,7 +140,7 @@ fun DatabaseViewsScreen(
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
-                            text = "${activeView.name} (${activeView.viewType.name})",
+                            text = activeView.name,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,

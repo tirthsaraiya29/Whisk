@@ -45,6 +45,16 @@ class ChatRepository(private val chatDao: ChatDao) {
     }
 
     suspend fun saveMessage(sessionId: String, message: AiMessage) {
+        val existing = chatDao.getSessionById(sessionId)
+        if (existing == null) {
+            chatDao.insertSession(
+                ChatSessionEntity(
+                    id = sessionId,
+                    title = "AI CHAT",
+                    timestamp = System.currentTimeMillis(),
+                )
+            )
+        }
         chatDao.insertMessage(ChatMessageEntity.fromDomain(sessionId, message))
     }
 

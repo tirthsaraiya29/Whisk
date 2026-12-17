@@ -80,15 +80,15 @@ fun CommandPalette(
                 onNewNote()
                 onDismiss()
             },
-            CommandItem("daily_notes_workspace", "Daily Log Workspace", "Canonical daily notes workspace & activity log", "⌘D", Icons.Default.CalendarToday) {
+            CommandItem("daily_notes_workspace", "Daily Notes & Journal", "Write daily notes, track tasks and journal", "⌘D", Icons.Default.CalendarToday) {
                 onNavigate("daily_notes")
                 onDismiss()
             },
-            CommandItem("database_views", "Database Views", "Table, Board, Calendar, Gallery & List views", "⌘V", Icons.Default.Description) {
+            CommandItem("database_views", "Views", "Table, Board, Calendar, Gallery & List views", "⌘V", Icons.Default.Description) {
                 onNavigate("database_views")
                 onDismiss()
             },
-            CommandItem("adr_note", "Architecture Decision Record", "Document an architectural decision (ADR)", "⌘A", Icons.Default.Gavel) {
+            CommandItem("adr_note", "Architecture Note", "Record key system architecture decisions", "⌘A", Icons.Default.Gavel) {
                 onCreateTemplateNote?.invoke(DeveloperTemplates.createADR())
                 onDismiss()
             },

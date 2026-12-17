@@ -45,10 +45,12 @@
 - **Smart Classification**: Clear visual distinction between Notes, Tags, and Relationships.
 - **Orphan Finder**: Instantly isolate unlinked notes in your vault.
 
-### Infinite Spatial Canvas
-- **Visual Thinking**: Freely arrange idea cards, notes, and containers on a coordinate plane.
-- **Vector Connections**: Draw direct connection lines between related concept cards.
-- **Independent Persistence**: Card coordinates are saved locally in Room without altering underlying note contents.
+### Fluid Motion & Tactile Micro-Interactions
+- **Elastic Pill Indicator**: Spring-animated tab selection indicator where the leading edge stretches forward before the trailing edge snaps behind.
+- **Liquid Glass Press Squash**: Tactile press-and-scale physics on buttons, toggles, and floating action elements.
+- **Origin-Aware Context Menus**: Context menus expand seamlessly from the exact touch origin coordinates.
+- **Expanding Search Bar**: Compact search icon expanding into a full-width search input field.
+- **Human-Centric UI**: Clear, intuitive language replacing developer jargon for a refined user experience.
 
 ---
 

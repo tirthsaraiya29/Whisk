@@ -156,7 +156,7 @@ fun AiWorkspaceScreen(
         topBar = {
             WhiskTopBar(
                 title = "AI Workspace",
-                subtitle = "${state.activeSessionTitle} • ${state.config.providerType.name}",
+                subtitle = "${state.activeSessionTitle} • ${if (state.config.providerType == AiProviderType.LOCAL_GEMMA) "On-Device AI" else "Cloud AI"}",
                 onMenuClick = onMenuClick,
                 actions = {
                     Box(
@@ -230,7 +230,7 @@ fun AiWorkspaceScreen(
                     },
                 ) {
                     Text(
-                        text = if (state.isVaultRagEnabled) "✓ Vault RAG Active" else "Vault RAG Off",
+                        text = if (state.isVaultRagEnabled) "✓ Vault Search Active" else "Vault Search Off",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (state.isVaultRagEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -74,7 +74,7 @@ sealed class NavDestination(val route: String, val label: String, val icon: Imag
     data object Notes : NavDestination("notes", "Vault", Icons.Default.Description)
     data object Views : NavDestination("database_views", "Views", Icons.Default.TableChart)
     data object Graph : NavDestination("graph", "Graph", Icons.Default.Hub)
-    data object AI : NavDestination("ai", "AI Assistant", Icons.Default.AutoAwesome)
+    data object AI : NavDestination("ai", "AI", Icons.Default.AutoAwesome)
     data object More : NavDestination("more", "More", Icons.Default.MoreHoriz)
 
     // Secondary items accessible via More Tool Sheet
@@ -163,6 +163,7 @@ fun WhiskBottomBar(
                             .background(
                                 if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                             )
+                            .liquidSquashPress()
                             .semantics {
                                 role = Role.Tab
                                 this.selected = isSelected
@@ -206,6 +207,7 @@ fun WhiskBottomBar(
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)
+                        .liquidSquashPress()
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onQuickAdd()

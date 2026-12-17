@@ -24,6 +24,16 @@ Designed for low-light environments and long coding sessions.
 - **Surfaces**: Subtle, low-contrast elevations.
 - **Typography**: Muted slate and soft white accents.
 
+## Fluid Motion & Micro-Interactions
+
+Whisk incorporates subtle, physics-based micro-interactions that elevate mobile developer productivity:
+
+- **Elastic Pill Indicator**: Spring-based tab selection pill in navigation bars where the leading edge stretches forward first and trailing edge catches up smoothly (`spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioLowBouncy)`).
+- **Liquid Glass Toggle Squash**: Fluid press/squash scale physics on interactive buttons and toggles (`Modifier.liquidSquashPress()`), providing tactile feedback.
+- **Origin-Aware Context Menus**: Context and dropdown menus expand directly from the exact touch origin offset coordinates (`TransformOrigin`).
+- **Expanding Search Bar**: Smooth expand/collapse animation transitioning top bar search icon into a full-width search input field.
+- **Human-Centric Language**: Technical jargon is replaced with clear, approachable wording (`"On-Device AI"`, `"Vault Search Active"`, `"Project Board"`).
+
 ## Key UI Components
 
 - **Haze Glass Blur**: Used sparingly for overlays, dialogs, and bottom sheets (`dev.chrisbanes.haze`) to provide context without obscuring the spatial canvas or knowledge graph.

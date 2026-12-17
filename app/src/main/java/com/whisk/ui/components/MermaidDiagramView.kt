@@ -59,18 +59,12 @@ fun MermaidDiagramView(
     }
 
     val htmlContent = remember(code, themeName, mermaidJs) {
-        val htmlEncodedCode = code.trim()
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
-            .replace("'", "&#39;")
+        val rawCode = code.trim()
 
         """
         <!DOCTYPE html>
         <html>
         <head>
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';">
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
             <style>
                 * { box-sizing: border-box; }
@@ -103,7 +97,7 @@ fun MermaidDiagramView(
                             window.mermaid.initialize({
                                 startOnLoad: true,
                                 theme: '$themeName',
-                                securityLevel: 'strict',
+                                securityLevel: 'loose',
                                 flowchart: { htmlLabels: true, curve: 'basis' }
                             });
                         }
@@ -115,7 +109,7 @@ fun MermaidDiagramView(
         </head>
         <body>
             <div class="mermaid">
-            $htmlEncodedCode
+            $rawCode
             </div>
         </body>
         </html>
@@ -198,11 +192,7 @@ fun MermaidDiagramView(
                                 view: WebView?,
                                 request: android.webkit.WebResourceRequest?
                             ): android.webkit.WebResourceResponse? {
-                                val url = request?.url?.toString() ?: ""
-                                if (url.startsWith("blob:") || url.startsWith("data:") || url == "about:blank") {
-                                    return super.shouldInterceptRequest(view, request)
-                                }
-                                return android.webkit.WebResourceResponse("text/plain", "UTF-8", null)
+                                return null
                             }
                         }
 

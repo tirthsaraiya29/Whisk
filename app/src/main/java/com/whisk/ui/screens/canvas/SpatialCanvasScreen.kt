@@ -148,6 +148,7 @@ fun SpatialCanvasScreen(
         },
         floatingActionButton = {
             Column(
+                modifier = Modifier.padding(bottom = 72.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

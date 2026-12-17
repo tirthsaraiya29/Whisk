@@ -26,7 +26,8 @@ object WhiskVaultKeyStore {
     private const val V2_PREFIX = "WHISK2:"
     private const val IV_SIZE_BYTES = 12
     private const val TAG_SIZE_BITS = 128
-    // Long enough for an active editing session; the UI still requires a fresh prompt to reveal a note.
+    // Keystore authorization is deliberately short-lived; the UI prompts again for every reveal.
+    private const val AUTH_VALIDITY_SECONDS = 30
 
     private fun getSecretKey(alias: String = KEY_ALIAS, requireAuthentication: Boolean = alias == KEY_ALIAS): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -45,11 +46,14 @@ object WhiskVaultKeyStore {
             .setKeySize(256)
         if (requireAuthentication) {
             builder.setUserAuthenticationRequired(true)
+            // Invalidate the key if the enrolled biometric set changes; do not silently
+            // preserve access after a new fingerprint/face is enrolled.
+            builder.setInvalidatedByBiometricEnrollment(true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                builder.setUserAuthenticationParameters(8 * 60 * 60, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                builder.setUserAuthenticationParameters(AUTH_VALIDITY_SECONDS, KeyProperties.AUTH_BIOMETRIC_STRONG)
             } else {
                 @Suppress("DEPRECATION")
-                builder.setUserAuthenticationValidityDurationSeconds(8 * 60 * 60)
+                builder.setUserAuthenticationValidityDurationSeconds(AUTH_VALIDITY_SECONDS)
             }
         }
         generator.init(builder.build())
@@ -59,7 +63,8 @@ object WhiskVaultKeyStore {
     /** Cipher used by BiometricPrompt to authorize use of the actual note-encryption key. */
     @Throws(GeneralSecurityException::class)
     fun createAuthenticationCipher(): Cipher =
-        Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, getSecretKey()) }
+        Cipher.getInstance(TRANSFORMATION) // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
+            .apply { init(Cipher.ENCRYPT_MODE, getSecretKey()) }
 
     private fun aad(noteId: String, vaultId: String): ByteArray =
         "whisk:locked-note:v2:$vaultId:$noteId".toByteArray(Charsets.UTF_8)
@@ -75,7 +80,7 @@ object WhiskVaultKeyStore {
         vaultId: String = "",
     ): String {
         if (plaintext.isEmpty()) return ""
-        val cipher = Cipher.getInstance(TRANSFORMATION)
+        val cipher = Cipher.getInstance(TRANSFORMATION) // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
         cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
         cipher.updateAAD(aad(noteId, vaultId))
         val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))

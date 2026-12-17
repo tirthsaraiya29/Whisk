@@ -1,5 +1,6 @@
 package com.whisk.data.repository
 
+import com.whisk.data.local.PreferencesManager
 import com.whisk.domain.model.McpTool
 import com.whisk.domain.model.McpToolLog
 import kotlinx.coroutines.CancellationException
@@ -78,6 +79,7 @@ class McpRepository(
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
     private val mcpToolServerHub: com.whisk.data.mcp.McpToolServerHub? = null,
     private val secureStorageManager: com.whisk.data.local.SecureStorageManager? = null,
+    private val preferencesManager: PreferencesManager? = null,
 ) {
 
     companion object {

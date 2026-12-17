@@ -38,6 +38,9 @@ open class PreferencesManager(private val context: Context) {
 
         val KEY_GITHUB_DEFAULT_REPO = stringPreferencesKey("github_default_repo")
         val KEY_MCP_ENDPOINT = stringPreferencesKey("mcp_endpoint")
+        val KEY_MCP_SERVER_CONFIGS = stringPreferencesKey("mcp_server_configs")
+        val KEY_TRUSTED_SERVERS = stringPreferencesKey("trusted_servers")
+        val KEY_TRUSTED_TOOLS = stringPreferencesKey("trusted_tools")
 
         private const val SECRET_AI_API_KEY = "secret_ai_api_key"
         private const val SECRET_HF_API_TOKEN = "secret_hf_api_token"

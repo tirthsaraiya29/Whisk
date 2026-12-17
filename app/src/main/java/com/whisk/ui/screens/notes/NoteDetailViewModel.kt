@@ -85,7 +85,7 @@ class NoteDetailViewModel(
                 val unlinkedMentions = notesRepository.getUnlinkedMentionsForNote(note)
                 val brokenLinks = notesRepository.getBrokenLinks().filter { it.sourceNoteId == note.id }
                 val related = relatedKnowledgeRepository?.getRelatedKnowledgeForNote(note.id, limit = 5) ?: emptyList()
-                val isLocked = note.tags.any { it.equals("locked", ignoreCase = true) || it.equals("secret", ignoreCase = true) }
+                val isLocked = note.isLocked
 
                 _uiState.update { current ->
                     current.copy(
@@ -102,7 +102,7 @@ class NoteDetailViewModel(
     }
 
     fun unlockBiometric() {
-        _uiState.update { it.copy(isBiometricLocked = false) }
+        unlockNote()
     }
 
     fun convertUnlinkedMention(matchedText: String, targetTitle: String) {
@@ -214,6 +214,7 @@ class NoteDetailViewModel(
 
     fun updateContent(title: String, body: String) {
         if (_uiState.value.isDeleted) return
+        if (_uiState.value.isBiometricLocked && !_uiState.value.isUnlocked) return
         val currentNote = _uiState.value.note ?: return
         val updated = currentNote.copy(
             title = title,
@@ -320,12 +321,53 @@ class NoteDetailViewModel(
     }
 
     fun unlockNote() {
-        _uiState.update { it.copy(isUnlocked = true) }
+        viewModelScope.launch {
+            try {
+                // This read decrypts only after the biometric prompt has authorized the
+                // Android Keystore key. A failed authentication/decryption leaves the note sealed.
+                val unlockedNote = notesRepository.getNoteById(noteId, revealLockedContent = true) ?: return@launch
+                _uiState.update {
+                    it.copy(note = unlockedNote, isBiometricLocked = false, isUnlocked = true)
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isBiometricLocked = true, isUnlocked = false) }
+            }
+        }
     }
 
     fun toggleBiometricLock() {
-        val current = _uiState.value.isBiometricLocked
-        _uiState.update { it.copy(isBiometricLocked = !current, isUnlocked = !current) }
+        val state = _uiState.value
+        val current = state.note ?: return
+        if (state.isBiometricLocked && !state.isUnlocked) return
+
+        val lockedNote = current.copy(
+            isLocked = true,
+            tags = (current.tags.filterNot { it.equals("locked", true) || it.equals("secret", true) } + "locked").distinct(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        _uiState.update {
+            it.copy(
+                note = lockedNote.copy(body = ""),
+                isBiometricLocked = true,
+                isUnlocked = false,
+                saveState = SaveState.SAVING,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                saveMutex.withLock { notesRepository.saveNote(lockedNote) }
+                _uiState.update { it.copy(saveState = SaveState.SAVED) }
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        note = current,
+                        isBiometricLocked = false,
+                        isUnlocked = true,
+                        saveState = SaveState.ERROR,
+                    )
+                }
+            }
+        }
     }
 
     fun flushPendingSave() {

@@ -40,4 +40,6 @@ interface DocumentChunkDao {
 
     @Query("DELETE FROM document_chunks")
     suspend fun deleteAllChunks(): Int
+    @Query("DELETE FROM document_chunks WHERE sourceObjectId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deleteChunksByVaultId(vaultId: String): Int
 }

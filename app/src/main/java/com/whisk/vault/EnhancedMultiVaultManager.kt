@@ -10,9 +10,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.flow.first
 import java.util.UUID
-import kotlin.random.Random
 
 class EnhancedMultiVaultManager(
     private val preferencesManager: PreferencesManager,
@@ -25,16 +31,40 @@ class EnhancedMultiVaultManager(
     val activeVault: StateFlow<EnhancedVaultWorkspace?> = _activeVault.asStateFlow()
     
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val json = Json { ignoreUnknownKeys = true }
     
     init {
         scope.launch {
-            val json = preferencesManager.savedVaultsJson.first()
-            if (json.isNotBlank() && json != "[]") {
+            val savedJson = preferencesManager.savedVaultsJson.first()
+            if (savedJson.isNotBlank() && savedJson != "[]") {
                 try {
-                    val loadedVaults = Json.decodeFromString<List<EnhancedVaultWorkspace>>(json)
+                    val root = Json.parseToJsonElement(savedJson).jsonArray
+                    var migratedLegacyPasswords = false
+                    val sanitizedElements = root.map { element ->
+                        val values = element.jsonObject.toMutableMap()
+                        val legacyPassword = values["password"]?.jsonPrimitive?.contentOrNull
+                        if (!legacyPassword.isNullOrEmpty() && values["passwordVerifier"] == null) {
+                            val (salt, verifier) = VaultPasswordHasher.create(legacyPassword)
+                            values.remove("password")
+                            values["passwordSalt"] = JsonPrimitive(salt)
+                            values["passwordVerifier"] = JsonPrimitive(verifier)
+                            migratedLegacyPasswords = true
+                        } else {
+                            // Never carry forward legacy plaintext password fields.
+                            values.remove("password")
+                        }
+                        JsonObject(values)
+                    }
+                    val decoded = json.decodeFromString<List<EnhancedVaultWorkspace>>(JsonArray(sanitizedElements).toString())
+                    // A password-protected vault always starts locked after process restart.
+                    val loadedVaults = decoded.map { vault ->
+                        if (vault.passwordVerifier != null) vault.copy(isLocked = true, password = null)
+                        else vault.copy(password = null)
+                    }
                     _vaults.value = loadedVaults
                     val activeId = preferencesManager.activeVaultId.first()
                     _activeVault.value = loadedVaults.find { it.id == activeId } ?: loadedVaults.firstOrNull()
+                    if (migratedLegacyPasswords) saveToPrefs()
                 } catch (e: Exception) {
                     initializeDefaultVaults()
                 }
@@ -45,8 +75,8 @@ class EnhancedMultiVaultManager(
     }
     
     private suspend fun saveToPrefs() {
-        val json = Json.encodeToString(_vaults.value)
-        preferencesManager.saveVaultsJson(json)
+        val serialized = json.encodeToString(_vaults.value.map { it.copy(password = null) })
+        preferencesManager.saveVaultsJson(serialized)
         _activeVault.value?.id?.let {
             preferencesManager.saveActiveVaultId(it)
         }
@@ -124,14 +154,15 @@ class EnhancedMultiVaultManager(
     
     fun switchVault(vaultId: String): Boolean {
         val targetVault = _vaults.value.find { it.id == vaultId } ?: return false
+        if (targetVault.isLocked) return false
         
         // Deactivate current vault
         _vaults.value = _vaults.value.map { 
             it.copy(isActive = it.id == targetVault.id) 
         }
         
-        // Update active vault
-        _activeVault.value = targetVault
+        // Publish the normalized workspace object, not the stale pre-switch instance.
+        _activeVault.value = _vaults.value.firstOrNull { it.id == targetVault.id }
         
         scope.launch { saveToPrefs() }
         return true
@@ -148,6 +179,10 @@ class EnhancedMultiVaultManager(
     ): EnhancedVaultWorkspace {
         val id = "vault_${UUID.randomUUID().toString().substring(0, 8)}"
         
+        val passwordCredentials = if (isLocked) {
+            require(!password.isNullOrBlank()) { "A password is required for a locked vault" }
+            VaultPasswordHasher.create(password)
+        } else null
         val newVault = EnhancedVaultWorkspace(
             id = id,
             name = name.uppercase(),
@@ -155,7 +190,8 @@ class EnhancedMultiVaultManager(
             icon = icon,
             color = color,
             isLocked = isLocked,
-            password = password,
+            passwordSalt = passwordCredentials?.first,
+            passwordVerifier = passwordCredentials?.second,
             permissions = permissions,
         )
         
@@ -175,8 +211,11 @@ class EnhancedMultiVaultManager(
         val index = _vaults.value.indexOfFirst { it.id == updatedVault.id }
         return if (index != -1) {
             val updatedList = _vaults.value.toMutableList()
-            updatedList[index] = updatedVault
+            updatedList[index] = updatedVault.copy(password = null)
             _vaults.value = updatedList
+            if (_activeVault.value?.id == updatedVault.id) {
+                _activeVault.value = updatedList[index]
+            }
             scope.launch { saveToPrefs() }
             true
         } else {
@@ -225,26 +264,25 @@ class EnhancedMultiVaultManager(
     
     fun lockVault(vaultId: String, password: String): Boolean {
         val vault = _vaults.value.find { it.id == vaultId } ?: return false
-        
-        val updatedVault = vault.copy(
-            isLocked = true,
-            password = password,
-        )
-        return updateVault(updatedVault)
-    }
-    
-    fun unlockVault(vaultId: String, password: String): Boolean {
-        val vault = _vaults.value.find { it.id == vaultId } ?: return false
-        
-        if (vault.password != password) {
+        val credentials = try {
+            VaultPasswordHasher.create(password)
+        } catch (_: IllegalArgumentException) {
             return false
         }
-        
-        val updatedVault = vault.copy(
-            isLocked = false,
-            password = null,
+        return updateVault(
+            vault.copy(
+                isLocked = true,
+                password = null,
+                passwordSalt = credentials.first,
+                passwordVerifier = credentials.second,
+            ),
         )
-        return updateVault(updatedVault)
+    }
+
+    fun unlockVault(vaultId: String, password: String): Boolean {
+        val vault = _vaults.value.find { it.id == vaultId } ?: return false
+        if (!vault.canAccess(password)) return false
+        return updateVault(vault.copy(isLocked = false, password = null))
     }
     
     fun exportVault(vaultId: String): String? {

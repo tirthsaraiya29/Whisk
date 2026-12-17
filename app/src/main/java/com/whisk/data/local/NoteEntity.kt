@@ -13,6 +13,7 @@ import com.whisk.security.WhiskVaultKeyStore
         Index(value = ["typeId"]),
         Index(value = ["isPinned"]),
         Index(value = ["deletedAt"]),
+        Index(value = ["vaultId"]),
     ],
 )
 data class NoteEntity(
@@ -39,11 +40,23 @@ data class NoteEntity(
     val vaultId: String? = null,
     @ColumnInfo(defaultValue = "0") val isLocked: Boolean = false,
 ) {
-    fun toDomain(): Note {
+    /**
+     * Locked note bodies are never decrypted as a side effect of a database read.
+     * The UI must first complete BiometricPrompt and explicitly request reveal.
+     */
+    fun toDomain(revealLockedContent: Boolean = false): Note {
+        val locked = isLocked || tags.split(",").any {
+            it.trim().equals("locked", true) || it.trim().equals("secret", true)
+        }
+        val readableBody = when {
+            !locked -> body
+            !revealLockedContent -> ""
+            else -> WhiskVaultKeyStore.decryptLockedContent(body, noteId = id, vaultId = vaultId.orEmpty())
+        }
         return Note(
             id = id,
             title = title,
-            body = if (isLocked) WhiskVaultKeyStore.decryptLockedContent(body) else body,
+            body = readableBody,
             createdAt = createdAt,
             updatedAt = updatedAt,
             folder = folder,
@@ -62,16 +75,21 @@ data class NoteEntity(
             deletedAt = deletedAt,
             accentColor = accentColor,
             vaultId = vaultId,
-            isLocked = isLocked || tags.split(",").any { it.trim().equals("locked", true) || it.trim().equals("secret", true) },
+            isLocked = locked,
         )
     }
 
     companion object {
         fun fromDomain(note: Note): NoteEntity {
+            val locked = note.isLocked || note.tags.any {
+                it.equals("locked", true) || it.equals("secret", true)
+            }
             return NoteEntity(
                 id = note.id,
                 title = note.title,
-                body = if (note.isLocked) WhiskVaultKeyStore.encryptLockedContent(note.body) else note.body,
+                body = if (locked) {
+                    WhiskVaultKeyStore.encryptLockedContent(note.body, noteId = note.id, vaultId = note.vaultId.orEmpty())
+                } else note.body,
                 createdAt = note.createdAt,
                 updatedAt = note.updatedAt,
                 folder = note.folder,
@@ -90,7 +108,7 @@ data class NoteEntity(
                 deletedAt = note.deletedAt,
                 accentColor = note.accentColor,
                 vaultId = note.vaultId,
-                isLocked = note.isLocked || note.tags.any { it.equals("locked", true) || it.equals("secret", true) },
+                isLocked = locked,
             )
         }
     }

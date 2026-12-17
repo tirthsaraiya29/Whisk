@@ -93,4 +93,6 @@ interface PropertyDao {
 
     @Query("SELECT id FROM notes WHERE id NOT IN (SELECT noteId FROM note_property_values WHERE propertyDefinitionId = :propId AND (textValue IS NOT NULL OR numberValue IS NOT NULL OR booleanValue IS NOT NULL OR listValueJson IS NOT NULL)) AND isArchived = 0")
     suspend fun getNoteIdsMatchingIsEmpty(propId: String): List<String>
+    @Query("DELETE FROM note_property_values WHERE noteId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deletePropertyValuesByVaultId(vaultId: String): Int
 }

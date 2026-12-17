@@ -155,6 +155,8 @@ data class CanvasDto(
     val cardsJson: String,
     val connectionsJson: String,
     val updatedAt: Long,
+    val vaultId: String = "vault_personal",
+    val drawingsJson: String = "[]",
 )
 
 @Serializable
@@ -278,6 +280,7 @@ class ExportImportRepository(
     private val database: WhiskDatabase,
     private val notesRepository: NotesRepository,
     private val embeddingModelManager: EmbeddingModelManager? = null,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
@@ -320,11 +323,15 @@ class ExportImportRepository(
     }
 
     suspend fun exportVaultToZip(outputStream: OutputStream) = withContext(Dispatchers.IO) {
+        val activeVaultId = activeVaultIdProvider()
+        require(activeVaultId != "__vault_locked__") { "Cannot export a locked or unavailable vault" }
         val activeProvider = embeddingModelManager?.getActiveProvider()
         val currentModelId = activeProvider?.modelId ?: "whisk-minilm-l6-v2-384d-v1"
         val currentDimensions = activeProvider?.dimensions ?: 384
 
-        val notes = database.noteDao().getAllNotesDirect().filter { !it.isLocked }.map {
+        val notes = database.noteDao().getAllNotesDirectByVaultId(activeVaultId)
+            .filter { !it.isLocked && !it.tags.split(",").any { tag -> tag.trim().equals("locked", true) || tag.trim().equals("secret", true) } }
+            .map {
             NoteDto(
                 id = it.id,
                 title = it.title,
@@ -350,13 +357,14 @@ class ExportImportRepository(
                 vaultId = it.vaultId,
             )
         }
-        val folders = database.folderDao().getAllFolders().first().map {
+        val noteIds = notes.map { it.id }.toSet()
+        val folders = database.folderDao().getAllFoldersDirectByVaultId(activeVaultId).map {
             FolderDto(it.id, it.name, it.parentId)
         }
-        val canvases = database.canvasDao().getAllCanvases().first().map {
-            CanvasDto(it.id, it.title, it.cardsJson, it.connectionsJson, it.updatedAt)
+        val canvases = database.canvasDao().getAllCanvasesDirectByVaultId(activeVaultId).map {
+            CanvasDto(it.id, it.title, it.cardsJson, it.connectionsJson, it.updatedAt, it.vaultId, it.drawingsJson)
         }
-        val tasks = database.taskDao().getAllTasks().first().map {
+        val tasks = database.taskDao().getAllTasks().first().filter { it.noteId in noteIds }.map {
             TaskDto(it.id, it.noteId, it.noteTitle, it.title, it.isCompleted, it.lineNumber, it.tag)
         }
         val chatSessions = database.chatDao().getAllSessions().first().map {
@@ -368,32 +376,34 @@ class ExportImportRepository(
         val propertyDefinitions = database.propertyDao().getAllPropertyDefinitionsDirect().map {
             PropertyDefinitionDto(it.id, it.name, it.type, it.description, it.optionsJson, it.position, it.isArchived, it.createdAt, it.updatedAt)
         }
-        val notePropertyValues = database.propertyDao().getAllNotePropertyValuesDirect().map {
+        val notePropertyValues = database.propertyDao().getAllNotePropertyValuesDirect().filter { it.noteId in noteIds }.map {
             NotePropertyValueDto(it.id, it.noteId, it.propertyDefinitionId, it.textValue, it.numberValue, it.booleanValue, it.listValueJson, it.createdAt, it.updatedAt)
         }
         val objectTypeDefinitions = database.objectTypeDao().getAllObjectTypeDefinitionsDirect().map {
             ObjectTypeDefinitionDto(it.id, it.name, it.description, it.icon, it.isBuiltIn, it.configurationJson, it.position, it.isArchived, it.createdAt, it.updatedAt)
         }
-        val objectRelationships = database.relationshipDao().getAllRelationshipsDirect().map {
+        val objectRelationships = database.relationshipDao().getAllRelationshipsDirect()
+            .filter { it.sourceObjectId in noteIds && it.targetObjectId in noteIds }.map {
             ObjectRelationshipDto(it.id, it.sourceObjectId, it.targetObjectId, it.relationshipType, it.createdAt)
         }
         val databaseViews = database.databaseViewDao().getAllViewsDirect().map {
             DatabaseViewDto(it.id, it.targetTypeId, it.name, it.viewType, it.visiblePropertiesJson, it.filterConfigJson, it.sortConfigJson, it.groupPropertyId, it.datePropertyId, it.cardSize, it.position, it.createdAt, it.updatedAt)
         }
-        val dailyNotes = database.dailyNoteDao().getAllDailyNotesDirect().map {
+        val dailyNotes = database.dailyNoteDao().getAllDailyNotesDirect().filter { it.noteId in noteIds }.map {
             DailyNoteMetadataDto(it.noteId, it.dateKey, it.timezone, it.createdAt)
         }
-        val activityEvents = database.activityEventDao().getAllEventsDirect().map {
+        val activityEvents = database.activityEventDao().getAllEventsDirect()
+            .filter { it.relatedObjectId == null || it.relatedObjectId in noteIds }.map {
             ActivityEventDto(it.id, it.eventType, it.timestamp, it.dateKey, it.relatedObjectId, it.relatedObjectTitle, it.metadata)
         }
 
-        val chunks = database.documentChunkDao().getAllChunksDirect().map {
+        val chunks = database.documentChunkDao().getAllChunksDirect().filter { it.sourceObjectId in noteIds }.map {
             DocumentChunkDto(it.id, it.sourceObjectId, it.sourceObjectType, it.sourceTitle, it.headingPath, it.content, it.contentHash, it.sequence, it.startOffset, it.endOffset, it.updatedAt)
         }
-        val vectors = database.embeddingVectorDao().getAllVectorsForModel(currentModelId).map {
+        val vectors = database.embeddingVectorDao().getAllVectorsForModel(currentModelId).filter { it.sourceObjectId in noteIds }.map {
             EmbeddingVectorDto(it.chunkId, it.sourceObjectId, it.modelId, it.dimensions, Base64.getEncoder().encodeToString(it.vectorBlob), it.contentHash, it.updatedAt)
         }
-        val indexingStates = database.indexingStateDao().getAllIndexingStatesDirect().map {
+        val indexingStates = database.indexingStateDao().getAllIndexingStatesDirect().filter { it.objectId in noteIds }.map {
             IndexingStateDto(it.objectId, it.objectType, it.contentHash, it.status.name, it.chunkCount, it.lastIndexedAt, it.failureReason)
         }
 
@@ -466,6 +476,8 @@ class ExportImportRepository(
     }
 
     suspend fun importVaultFromInputStream(inputStream: InputStream, mode: RestoreMode = RestoreMode.MERGE): Int = withContext(Dispatchers.IO) {
+        val targetVaultId = activeVaultIdProvider()
+        require(targetVaultId != "__vault_locked__") { "Cannot import into a locked or unavailable vault" }
         var manifestBytes: ByteArray? = null
         var dataJsonBytes: ByteArray? = null
         var legacyImportCount = 0
@@ -578,7 +590,19 @@ class ExportImportRepository(
 
             database.withTransaction {
                 if (mode == RestoreMode.REPLACE) {
-                    database.clearAllTables()
+                    // Replace only the selected vault. Global table clearing would destroy
+                    // unrelated vaults, their indexes, and their metadata.
+                    database.taskDao().deleteTasksByVaultId(targetVaultId)
+                    database.relationshipDao().deleteRelationshipsByVaultId(targetVaultId)
+                    database.propertyDao().deletePropertyValuesByVaultId(targetVaultId)
+                    database.dailyNoteDao().deleteDailyNotesByVaultId(targetVaultId)
+                    database.activityEventDao().deleteActivityEventsByVaultId(targetVaultId)
+                    database.documentChunkDao().deleteChunksByVaultId(targetVaultId)
+                    database.embeddingVectorDao().deleteVectorsByVaultId(targetVaultId)
+                    database.indexingStateDao().deleteIndexingStatesByVaultId(targetVaultId)
+                    database.noteDao().deleteAllNotesInVault(targetVaultId)
+                    database.folderDao().deleteFoldersByVaultId(targetVaultId)
+                    database.canvasDao().deleteCanvasesByVaultId(targetVaultId)
                 }
 
                 val folderDao = database.folderDao()
@@ -603,7 +627,7 @@ class ExportImportRepository(
                     propertyDao.insertPropertyDefinition(PropertyDefinitionEntity(pd.id, pd.name, pd.type, pd.description, pd.optionsJson, pd.position, pd.isArchived, pd.createdAt, pd.updatedAt))
                 }
                 backupData.folders.forEach { f ->
-                    folderDao.insertFolder(FolderEntity(f.id, f.name, f.parentId))
+                    folderDao.insertFolder(FolderEntity(f.id, f.name, f.parentId, targetVaultId))
                 }
                 backupData.notes.forEach { n ->
                     noteDao.insertNote(
@@ -629,7 +653,7 @@ class ExportImportRepository(
                             deletedAt = n.deletedAt,
                             accentColor = n.accentColor,
                             isLocked = n.isLocked,
-                            vaultId = n.vaultId ?: "vault_personal",
+                            vaultId = targetVaultId,
                         ),
                     )
                     importedCount++
@@ -641,7 +665,17 @@ class ExportImportRepository(
                     propertyDao.insertNotePropertyValue(NotePropertyValueEntity(pv.id, pv.noteId, pv.propertyDefinitionId, pv.textValue, pv.numberValue, pv.booleanValue, pv.listValueJson, pv.createdAt, pv.updatedAt))
                 }
                 backupData.canvases.forEach { c ->
-                    canvasDao.insertCanvas(CanvasEntity(c.id, c.title, c.cardsJson, c.connectionsJson, c.updatedAt))
+                    canvasDao.insertCanvas(
+                        CanvasEntity(
+                            id = c.id,
+                            title = c.title,
+                            cardsJson = c.cardsJson,
+                            connectionsJson = c.connectionsJson,
+                            drawingsJson = c.drawingsJson,
+                            updatedAt = c.updatedAt,
+                            vaultId = targetVaultId,
+                        ),
+                    )
                 }
                 if (backupData.tasks.isNotEmpty()) {
                     val taskEntities = backupData.tasks.map { t -> TaskEntity(t.id, t.noteId, t.noteTitle, t.title, t.isCompleted, t.lineNumber, t.tag) }
@@ -658,7 +692,7 @@ class ExportImportRepository(
                     databaseViewDao.insertView(DatabaseViewEntity(v.id, v.targetTypeId, v.name, v.viewType, v.visiblePropertiesJson, v.filterConfigJson, v.sortConfigJson, v.groupPropertyId, v.datePropertyId, v.cardSize, v.position, v.createdAt, v.updatedAt))
                 }
                 backupData.dailyNotes.forEach { dn ->
-                    dailyNoteDao.insertDailyNoteMetadata(DailyNoteMetadataEntity(dn.noteId, dn.dateKey, dn.timezone, dn.createdAt))
+                    dailyNoteDao.insertDailyNoteMetadata(DailyNoteMetadataEntity(dn.noteId, dn.dateKey, dn.timezone, dn.createdAt, targetVaultId))
                 }
                 backupData.activityEvents.forEach { ev ->
                     activityEventDao.insertEvent(ActivityEventEntity(ev.id, ev.eventType, ev.timestamp, ev.dateKey, ev.relatedObjectId, ev.relatedObjectTitle, ev.metadata))

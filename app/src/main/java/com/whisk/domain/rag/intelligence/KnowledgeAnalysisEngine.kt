@@ -37,10 +37,14 @@ data class AutoLinkSuggestion(
 
 class KnowledgeAnalysisEngine(
     private val noteDao: NoteDao,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     suspend fun detectKnowledgeGaps(): List<KnowledgeGapSuggestion> = withContext(Dispatchers.Default) {
-        val notes = noteDao.getAllNotesDirect().map { it.toDomain() }.filter { !it.isArchived }
+        val vaultId = activeVaultIdProvider()
+        if (vaultId == "__vault_locked__") return@withContext emptyList()
+        val notes = noteDao.getAllNotesDirectByVaultId(vaultId).map { it.toDomain() }
+            .filter { !it.isArchived && !it.isLocked }
         val suggestions = mutableListOf<KnowledgeGapSuggestion>()
 
         for (note in notes) {
@@ -115,7 +119,12 @@ class KnowledgeAnalysisEngine(
     }
 
     suspend fun suggestAutoLinks(currentNote: Note): List<AutoLinkSuggestion> = withContext(Dispatchers.Default) {
-        val allNotes = noteDao.getAllNotesDirect().map { it.toDomain() }.filter { it.id != currentNote.id && !it.isArchived }
+        val vaultId = activeVaultIdProvider()
+        if (vaultId == "__vault_locked__") return@withContext emptyList()
+        val currentEntity = noteDao.getNoteByIdInVault(currentNote.id, vaultId) ?: return@withContext emptyList()
+        if (currentEntity.isLocked) return@withContext emptyList()
+        val allNotes = noteDao.getAllNotesDirectByVaultId(vaultId).map { it.toDomain() }
+            .filter { it.id != currentNote.id && !it.isArchived && !it.isLocked }
         val suggestions = mutableListOf<AutoLinkSuggestion>()
 
         for (other in allNotes) {

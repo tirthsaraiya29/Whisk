@@ -15,11 +15,18 @@ import kotlinx.coroutines.withContext
 class GraphRepository(
     private val noteDao: NoteDao,
     private val relationshipDao: RelationshipDao? = null,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     suspend fun buildGlobalGraph(): KnowledgeGraph = withContext(Dispatchers.IO) {
-        val notes = noteDao.getAllNotesDirect()
-        val relationships = relationshipDao?.getAllRelationshipsDirect() ?: emptyList()
+        val activeVaultId = activeVaultIdProvider()
+        val notes = noteDao.getAllNotesDirectByVaultId(activeVaultId)
+            .filter { !it.isLocked && !it.isArchived && !it.tags.split(",").any { tag ->
+                tag.trim().equals("locked", true) || tag.trim().equals("secret", true)
+            } }
+        val noteIds = notes.map { it.id }.toSet()
+        val relationships = relationshipDao?.getAllRelationshipsDirect()
+            ?.filter { it.sourceObjectId in noteIds && it.targetObjectId in noteIds } ?: emptyList()
 
         withContext(Dispatchers.Default) {
             coroutineContext.ensureActive()

@@ -33,6 +33,7 @@ class HybridSearchEngine(
     private val noteDao: NoteDao,
     private val vectorRepository: VectorRepository,
     private val embeddingProvider: EmbeddingProvider,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     suspend fun search(
@@ -45,10 +46,17 @@ class HybridSearchEngine(
 
         var ftsError: Throwable? = null
         var vectorError: Throwable? = null
+        val activeVaultId = activeVaultIdProvider()
+        val vaultNotes = noteDao.getAllNotesDirectByVaultId(activeVaultId)
+            .filter { !it.isArchived && !it.isLocked && !it.tags.split(",").any { tag ->
+                tag.trim().equals("locked", true) || tag.trim().equals("secret", true)
+            } }
+        val allowedNoteIds = vaultNotes.map { it.id }.toSet()
 
-        // 1. Keyword search via FTS
+        // 1. Keyword search via FTS, constrained to the active vault.
         val ftsNotes = try {
-            noteDao.searchNotesFts(cleanQuery).first()
+            noteDao.searchNotesFtsByVaultId(cleanQuery, activeVaultId).first()
+                .filter { it.id in allowedNoteIds }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             ftsError = e
@@ -97,9 +105,9 @@ class HybridSearchEngine(
             vectorResults = vectorRepository.searchSimilarChunks(
                 queryVector = queryVector,
                 modelId = embeddingProvider.modelId,
-                topK = topK * 2,
+                topK = topK * 4,
                 typeIdFilter = filter.typeId,
-            )
+            ).filter { it.chunk.sourceObjectId in allowedNoteIds }.take(topK * 2)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             vectorError = e

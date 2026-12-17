@@ -43,6 +43,7 @@ class DocumentIndexer(
     private val indexingRepository: IndexingRepository,
     private val embeddingModelManager: EmbeddingModelManager,
     private val propertyDao: PropertyDao? = null,
+    private val activeVaultIdProvider: () -> String = { "vault_personal" },
 ) {
 
     private val _progress = MutableStateFlow(IndexingProgress())
@@ -98,7 +99,7 @@ class DocumentIndexer(
         // Automatically recover any states stuck in INDEXING from process termination
         indexingRepository.resetStuckIndexingStates()
         val activeNotes = noteDao.getAllNotesDirect().filter { note ->
-            !note.isArchived && !note.tags.split(",").any { tag ->
+            !note.isArchived && !note.isLocked && !note.tags.split(",").any { tag ->
                 tag.trim().equals("locked", ignoreCase = true) || tag.trim().equals("secret", ignoreCase = true)
             }
         }
@@ -176,8 +177,9 @@ class DocumentIndexer(
                 return@withContext
             }
 
-            val allNotes = noteDao.getAllNotesDirect().filter { note ->
-                !note.isArchived && !note.tags.split(",").any { tag ->
+            val activeVaultId = activeVaultIdProvider()
+            val allNotes = noteDao.getAllNotesDirectByVaultId(activeVaultId).filter { note ->
+                !note.isArchived && !note.isLocked && !note.tags.split(",").any { tag ->
                     tag.trim().equals("locked", ignoreCase = true) || tag.trim().equals("secret", ignoreCase = true)
                 }
             }
@@ -188,8 +190,11 @@ class DocumentIndexer(
             val currentModelId = activeProvider.modelId
 
             if (forceReindex) {
-                vectorRepository.clearAll()
-                indexingRepository.clearAllState()
+                // Rebuild only this vault. Clearing global vector tables would erase other vault indexes.
+                allNotes.forEach { note ->
+                    vectorRepository.deleteObjectVectors(note.id)
+                    indexingRepository.deleteIndexingState(note.id)
+                }
             }
 
             var processedCount = 0

@@ -19,4 +19,18 @@ interface CanvasDao {
 
     @Query("DELETE FROM canvases WHERE id = :id")
     suspend fun deleteCanvas(id: String): Int
+
+    @Query("SELECT * FROM canvases WHERE vaultId = :vaultId ORDER BY updatedAt DESC")
+    fun getAllCanvasesByVaultId(vaultId: String): Flow<List<CanvasEntity>>
+
+    @Query("SELECT * FROM canvases WHERE id = :id AND vaultId = :vaultId LIMIT 1")
+    suspend fun getCanvasByIdInVault(id: String, vaultId: String): CanvasEntity?
+
+    @Query("DELETE FROM canvases WHERE id = :id AND vaultId = :vaultId")
+    suspend fun deleteCanvasInVault(id: String, vaultId: String): Int
+
+    @Query("SELECT * FROM canvases WHERE vaultId = :vaultId")
+    suspend fun getAllCanvasesDirectByVaultId(vaultId: String): List<CanvasEntity>
+    @Query("DELETE FROM canvases WHERE vaultId = :vaultId")
+    suspend fun deleteCanvasesByVaultId(vaultId: String): Int
 }

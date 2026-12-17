@@ -39,6 +39,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.flow.map
 import com.whisk.ai.LocalGemmaManager
 import com.whisk.ai.RemoteAiManager
 import com.whisk.data.local.PreferencesManager
@@ -166,6 +167,7 @@ class MainActivity : FragmentActivity() {
         database = WhiskDatabase.getDatabase(this)
         preferencesManager = PreferencesManager(this)
         multiVaultManager = EnhancedMultiVaultManager(preferencesManager)
+        val secureStorageManager = com.whisk.data.local.SecureStorageManager(this)
 
         val taskSchedulerManager = com.whisk.tasks.TaskSchedulerManager(this)
 
@@ -183,28 +185,80 @@ class MainActivity : FragmentActivity() {
             multiVaultManager,
         )
 
-        propertyRepository = PropertyRepository(database.propertyDao(), database.noteDao())
-        objectTypeRepository = ObjectTypeRepository(database.objectTypeDao(), database.noteDao(), database.propertyDao())
-        relationshipRepository = RelationshipRepository(database.relationshipDao(), database.noteDao(), database.objectTypeDao())
-        graphRepository = GraphRepository(database.noteDao(), database.relationshipDao())
-        canvasRepository = CanvasRepository(database.canvasDao())
+        propertyRepository = PropertyRepository(
+            database.propertyDao(),
+            database.noteDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
+        objectTypeRepository = ObjectTypeRepository(
+            database.objectTypeDao(),
+            database.noteDao(),
+            database.propertyDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
+        relationshipRepository = RelationshipRepository(
+            database.relationshipDao(),
+            database.noteDao(),
+            database.objectTypeDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
+        graphRepository = GraphRepository(
+            database.noteDao(),
+            database.relationshipDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
+        canvasRepository = CanvasRepository(database.canvasDao(), multiVaultManager.activeVault.map { if (it == null || it.isLocked) "__vault_locked__" else it.id })
         gitHubRepository = GitHubRepository()
 
         val mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub(notesRepository)
-        mcpRepository = McpRepository(mcpToolServerHub = mcpToolServerHub)
+        mcpRepository = McpRepository(mcpToolServerHub = mcpToolServerHub, secureStorageManager = secureStorageManager)
 
-        exportImportRepository = ExportImportRepository(this, database, notesRepository, embeddingModelManager)
+        exportImportRepository = ExportImportRepository(
+            this,
+            database,
+            notesRepository,
+            embeddingModelManager,
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
         chatRepository = ChatRepository(database.chatDao())
         databaseViewRepository = DatabaseViewRepository(database.databaseViewDao())
-        dailyNotesRepository = DailyNotesRepository(database, database.dailyNoteDao(), database.activityEventDao(), database.noteDao(), database.taskDao())
+        dailyNotesRepository = DailyNotesRepository(
+            database,
+            database.dailyNoteDao(),
+            database.activityEventDao(),
+            database.noteDao(),
+            database.taskDao(),
+            multiVaultManager.activeVault.map { if (it == null || it.isLocked) "__vault_locked__" else it.id },
+        )
         localGemmaManager = LocalGemmaManager(this)
         remoteAiManager = RemoteAiManager()
 
-        val knowledgeAnalysisEngine = com.whisk.domain.rag.intelligence.KnowledgeAnalysisEngine(database.noteDao())
+        val knowledgeAnalysisEngine = com.whisk.domain.rag.intelligence.KnowledgeAnalysisEngine(
+            database.noteDao(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
 
-        documentIndexer = DocumentIndexer(database.noteDao(), database.relationshipDao(), vectorRepository, indexingRepository, embeddingModelManager)
-        hybridSearchEngine = HybridSearchEngine(database.noteDao(), vectorRepository, embeddingModelManager.getDelegatingProvider())
-        relatedKnowledgeRepository = RelatedKnowledgeRepository(database.noteDao(), database.relationshipDao(), vectorRepository, embeddingModelManager.getDelegatingProvider())
+        documentIndexer = DocumentIndexer(
+            database.noteDao(),
+            database.relationshipDao(),
+            vectorRepository,
+            indexingRepository,
+            embeddingModelManager,
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
+        hybridSearchEngine = HybridSearchEngine(
+            database.noteDao(),
+            vectorRepository,
+            embeddingModelManager.getDelegatingProvider(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
+        relatedKnowledgeRepository = RelatedKnowledgeRepository(
+            database.noteDao(),
+            database.relationshipDao(),
+            vectorRepository,
+            embeddingModelManager.getDelegatingProvider(),
+            activeVaultIdProvider = { multiVaultManager.activeVault.value?.takeUnless { it.isLocked }?.id ?: "__vault_locked__" },
+        )
 
         // Enqueue background vault indexing
         com.whisk.data.rag.indexer.VaultIndexingWorker.enqueueIndexing(this)
@@ -599,6 +653,7 @@ fun WhiskApp(
                     onCreateCanvas = { viewModel.createNewCanvas() },
                     onSelectCanvas = { canvasId -> viewModel.selectCanvas(canvasId) },
                     onRetryLoad = { viewModel.loadCanvases() },
+                    onUpdateDrawings = { elements -> viewModel.updateDrawingElements(elements) },
                 ) { noteId ->
                     navController.navigate("note_detail/$noteId")
                 }

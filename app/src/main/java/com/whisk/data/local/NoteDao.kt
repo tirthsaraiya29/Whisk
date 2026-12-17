@@ -86,4 +86,70 @@ interface NoteDao {
 
     @Query("UPDATE notes SET typeId = :typeId WHERE id = :id")
     suspend fun updateObjectType(id: String, typeId: String): Int
+
+    // Vault-scoped read APIs. Repository code must use these instead of the legacy global queries.
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND isFavorite = 1 AND isArchived = 0 AND deletedAt IS NULL ORDER BY isPinned DESC, updatedAt DESC")
+    fun getFavoriteNotesByVaultId(vaultId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND isArchived = 1 AND deletedAt IS NULL ORDER BY updatedAt DESC")
+    fun getArchivedNotesByVaultId(vaultId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun getTrashedNotesByVaultId(vaultId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND folder = :folder AND isArchived = 0 AND deletedAt IS NULL ORDER BY isPinned DESC, updatedAt DESC")
+    fun getNotesByFolderAndVaultId(folder: String, vaultId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND deletedAt IS NULL AND (title LIKE '%' || :query || '%' OR body LIKE '%' || :query || '%' OR tags LIKE '%' || :query || '%') ORDER BY isPinned DESC, updatedAt DESC")
+    fun searchNotesByVaultId(query: String, vaultId: String): Flow<List<NoteEntity>>
+
+    @Query("""
+        SELECT notes.* FROM notes
+        JOIN notes_fts ON notes.rowid = notes_fts.rowid
+        WHERE notes_fts MATCH :query AND notes.vaultId = :vaultId
+          AND notes.isArchived = 0 AND notes.deletedAt IS NULL
+        ORDER BY notes.isPinned DESC, notes.updatedAt DESC
+    """)
+    fun searchNotesFtsByVaultId(query: String, vaultId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE id = :id AND vaultId = :vaultId LIMIT 1")
+    suspend fun getNoteByIdInVault(id: String, vaultId: String): NoteEntity?
+
+    @Query("SELECT * FROM notes WHERE title = :title AND vaultId = :vaultId AND deletedAt IS NULL LIMIT 1")
+    suspend fun getNoteByTitleInVault(title: String, vaultId: String): NoteEntity?
+
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND deletedAt IS NULL")
+    suspend fun getAllNotesDirectByVaultId(vaultId: String): List<NoteEntity>
+
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND typeId = :typeId AND isArchived = 0 AND deletedAt IS NULL ORDER BY isPinned DESC, updatedAt DESC")
+    fun getNotesByTypeIdInVault(typeId: String, vaultId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE vaultId = :vaultId AND (:typeId IS NULL OR typeId = :typeId) AND (:query = '' OR title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%') AND isArchived = 0 AND deletedAt IS NULL ORDER BY isPinned DESC, updatedAt DESC LIMIT :limit")
+    suspend fun getObjectsForPickerInVault(query: String, typeId: String?, limit: Int, vaultId: String): List<NoteEntity>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE vaultId = :vaultId AND isArchived = 0 AND deletedAt IS NULL")
+    suspend fun getNoteCountByVaultId(vaultId: String): Int
+
+    @Query("DELETE FROM notes WHERE id = :id AND vaultId = :vaultId")
+    suspend fun deleteNoteByIdInVault(id: String, vaultId: String): Int
+
+    @Query("UPDATE notes SET deletedAt = :timestamp WHERE id = :id AND vaultId = :vaultId")
+    suspend fun softDeleteNoteInVault(id: String, timestamp: Long, vaultId: String): Int
+
+    @Query("UPDATE notes SET deletedAt = NULL WHERE id = :id AND vaultId = :vaultId")
+    suspend fun restoreNoteInVault(id: String, vaultId: String): Int
+
+    @Query("DELETE FROM notes WHERE vaultId = :vaultId AND deletedAt IS NOT NULL AND deletedAt < :olderThanTimestamp")
+    suspend fun purgeOldTrashedNotesByVaultId(olderThanTimestamp: Long, vaultId: String): Int
+
+    @Query("UPDATE notes SET isPinned = :isPinned WHERE id = :id AND vaultId = :vaultId")
+    suspend fun togglePinInVault(id: String, isPinned: Boolean, vaultId: String): Int
+
+    @Query("UPDATE notes SET accentColor = :accentColor WHERE id = :id AND vaultId = :vaultId")
+    suspend fun updateAccentColorInVault(id: String, accentColor: String?, vaultId: String): Int
+
+    @Query("UPDATE notes SET typeId = :typeId WHERE id = :id AND vaultId = :vaultId")
+    suspend fun updateObjectTypeInVault(id: String, typeId: String, vaultId: String): Int
+    @Query("DELETE FROM notes WHERE vaultId = :vaultId")
+    suspend fun deleteAllNotesInVault(vaultId: String): Int
 }

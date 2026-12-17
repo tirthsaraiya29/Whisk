@@ -1,10 +1,11 @@
 package com.whisk.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.whisk.domain.model.Folder
 
-@Entity(tableName = "folders")
+@Entity(tableName = "folders", indices = [Index(value = ["vaultId"])])
 data class FolderEntity(
     @PrimaryKey val id: String,
     val name: String,

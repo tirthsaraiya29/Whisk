@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 import com.whisk.domain.model.BrokenLinkItem
@@ -36,7 +37,18 @@ class NotesRepository(
     private val multiVaultManager: EnhancedMultiVaultManager? = null,
 ) {
 
-    private val activeVaultId: Flow<String> = multiVaultManager?.activeVault?.map { it?.id ?: "vault_personal" } ?: kotlinx.coroutines.flow.flowOf("vault_personal")
+    private val activeVaultId: Flow<String> = multiVaultManager?.activeVault?.map { vault ->
+        if (vault == null || vault.isLocked) LOCKED_VAULT_ID else vault.id
+    } ?: kotlinx.coroutines.flow.flowOf("vault_personal")
+
+    private suspend fun currentVaultIdOrNull(): String? =
+        activeVaultId.first().takeUnless { it == LOCKED_VAULT_ID }
+
+    private suspend fun requireCurrentVaultId(): String =
+        currentVaultIdOrNull() ?: throw SecurityException("The active vault is locked or unavailable")
+
+    private fun isLockedNote(note: Note): Boolean =
+        note.isLocked || note.tags.any { it.equals("locked", true) || it.equals("secret", true) }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val allNotes: Flow<List<Note>> = activeVaultId.flatMapLatest { vaultId ->
@@ -45,42 +57,46 @@ class NotesRepository(
         entities.map { it.toDomain() }
     }
 
-    val favoriteNotes: Flow<List<Note>> = noteDao.getFavoriteNotes().map { entities ->
-        entities.map { it.toDomain() }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val favoriteNotes: Flow<List<Note>> = activeVaultId.flatMapLatest { noteDao.getFavoriteNotesByVaultId(it) }
+        .map { entities -> entities.map { it.toDomain() } }
 
-    val archivedNotes: Flow<List<Note>> = noteDao.getArchivedNotes().map { entities ->
-        entities.map { it.toDomain() }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val archivedNotes: Flow<List<Note>> = activeVaultId.flatMapLatest { noteDao.getArchivedNotesByVaultId(it) }
+        .map { entities -> entities.map { it.toDomain() } }
 
-    val trashedNotes: Flow<List<Note>> = noteDao.getTrashedNotes().map { entities ->
-        entities.map { it.toDomain() }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val trashedNotes: Flow<List<Note>> = activeVaultId.flatMapLatest { noteDao.getTrashedNotesByVaultId(it) }
+        .map { entities -> entities.map { it.toDomain() } }
 
-    val folders: Flow<List<Folder>> = folderDao.getAllFolders().map { entities ->
-        entities.map { (id, name, parentId) -> Folder(id = id, name = name, parentId = parentId) }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val folders: Flow<List<Folder>> = activeVaultId.flatMapLatest { folderDao.getAllFoldersByVaultId(it) }
+        .map { entities -> entities.map { (id, name, parentId) -> Folder(id = id, name = name, parentId = parentId) } }
 
-    val allTasks: Flow<List<TaskItem>> = taskDao.getAllTasks().map { entities ->
-        entities.map { it.toDomain() }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allTasks: Flow<List<TaskItem>> = activeVaultId.flatMapLatest { taskDao.getAllTasksByVaultId(it) }
+        .map { entities -> entities.map { it.toDomain() } }
 
     fun getNotesByTypeId(typeId: String): Flow<List<Note>> {
-        return noteDao.getNotesByTypeId(typeId).map { entities ->
-            entities.map { it.toDomain() }
-        }
+        return activeVaultId.flatMapLatest { vaultId ->
+            noteDao.getNotesByTypeIdInVault(typeId, vaultId)
+        }.map { entities -> entities.map { it.toDomain() } }
     }
 
     suspend fun getObjectsForPicker(query: String, typeId: String?, limit: Int = 50): List<Note> {
-        return noteDao.getObjectsForPicker(query, typeId, limit).map { it.toDomain() }
+        val vaultId = currentVaultIdOrNull() ?: return emptyList()
+        return noteDao.getObjectsForPickerInVault(query, typeId, limit, vaultId).map { it.toDomain() }
     }
 
     suspend fun getAllNotesDirect(): List<Note> = withContext(Dispatchers.IO) {
-        noteDao.getAllNotesDirect().map { it.toDomain() }
+        val vaultId = currentVaultIdOrNull() ?: return@withContext emptyList()
+        noteDao.getAllNotesDirectByVaultId(vaultId).map { it.toDomain() }
     }
 
     suspend fun changeObjectType(noteId: String, newTypeId: String) {
-        noteDao.updateObjectType(noteId, newTypeId)
+        val vaultId = currentVaultIdOrNull() ?: return
+        if (noteDao.getNoteByIdInVault(noteId, vaultId) == null) return
+        noteDao.updateObjectTypeInVault(noteId, newTypeId, vaultId)
         indexingRepository?.deleteIndexingState(noteId)
     }
 
@@ -96,19 +112,34 @@ class NotesRepository(
         return duplicate
     }
 
-    suspend fun getNoteById(id: String): Note? {
-        return noteDao.getNoteById(id)?.toDomain()
+    suspend fun getNoteById(id: String, revealLockedContent: Boolean = false): Note? {
+        val vaultId = currentVaultIdOrNull() ?: return null
+        return noteDao.getNoteByIdInVault(id, vaultId)?.toDomain(revealLockedContent = revealLockedContent)
     }
 
     suspend fun getNoteByTitle(title: String): Note? {
-        return noteDao.getNoteByTitle(title)?.toDomain()
+        val vaultId = currentVaultIdOrNull() ?: return null
+        return noteDao.getNoteByTitleInVault(title, vaultId)?.toDomain()
     }
 
     suspend fun saveNote(note: Note) {
-        val vaultId = multiVaultManager?.activeVault?.value?.id ?: "vault_personal"
+        val vaultId = requireCurrentVaultId()
+        require(note.vaultId == null || note.vaultId == vaultId) {
+            "Cannot write a note from another vault into the active vault"
+        }
+        val existingOwner = noteDao.getNoteById(note.id)
+        require(existingOwner == null || existingOwner.vaultId == vaultId) {
+            "Cannot overwrite a note owned by another vault"
+        }
+        val existing = noteDao.getNoteByIdInVault(note.id, vaultId)
         val entity = NoteEntity.fromDomain(note.copy(updatedAt = System.currentTimeMillis(), vaultId = vaultId))
-        noteDao.insertNote(entity)
-        syncTasksForNote(note)
+        // Metadata-only edits of a still-locked note carry an empty domain body. Preserve its
+        // existing ciphertext rather than replacing it with an encrypted empty string.
+        val safeEntity = if (isLockedNote(note) && note.body.isEmpty() && existing != null) {
+            entity.copy(body = existing.body)
+        } else entity
+        noteDao.insertNote(safeEntity)
+        if (!isLockedNote(note)) syncTasksForNote(note)
         if (note.isArchived) {
             vectorRepository?.deleteObjectVectors(note.id)
             indexingRepository?.deleteIndexingState(note.id)
@@ -116,56 +147,66 @@ class NotesRepository(
     }
 
     suspend fun deleteNote(id: String) {
-        noteDao.deleteNoteById(id)
+        val vaultId = currentVaultIdOrNull() ?: return
+        if (noteDao.getNoteByIdInVault(id, vaultId) == null) return
+        noteDao.deleteNoteByIdInVault(id, vaultId)
         taskDao.deleteTasksForNote(id)
         vectorRepository?.deleteObjectVectors(id)
         indexingRepository?.deleteIndexingState(id)
     }
 
     suspend fun softDeleteNote(id: String) {
+        val vaultId = currentVaultIdOrNull() ?: return
+        if (noteDao.getNoteByIdInVault(id, vaultId) == null) return
         val now = System.currentTimeMillis()
-        noteDao.softDeleteNote(id, now)
+        noteDao.softDeleteNoteInVault(id, now, vaultId)
         vectorRepository?.deleteObjectVectors(id)
         indexingRepository?.deleteIndexingState(id)
     }
 
     suspend fun restoreNote(id: String) {
-        noteDao.restoreNote(id)
+        val vaultId = currentVaultIdOrNull() ?: return
+        if (noteDao.getNoteByIdInVault(id, vaultId) != null) noteDao.restoreNoteInVault(id, vaultId)
     }
 
     suspend fun purgeOldTrash(olderThanDays: Int = 30) {
         val cutoff = System.currentTimeMillis() - (olderThanDays.toLong() * 24L * 60L * 60L * 1000L)
-        noteDao.purgeOldTrashedNotes(cutoff)
+        // Purging is scoped by vault so one workspace cannot delete another workspace's trash.
+        val vaultId = currentVaultIdOrNull() ?: return
+        noteDao.purgeOldTrashedNotesByVaultId(cutoff, vaultId)
     }
 
     suspend fun togglePin(id: String, isPinned: Boolean) {
-        noteDao.togglePin(id, isPinned)
+        val vaultId = currentVaultIdOrNull() ?: return
+        if (noteDao.getNoteByIdInVault(id, vaultId) != null) noteDao.togglePinInVault(id, isPinned, vaultId)
     }
 
     suspend fun updateAccentColor(id: String, accentColor: String?) {
-        noteDao.updateAccentColor(id, accentColor)
+        val vaultId = currentVaultIdOrNull() ?: return
+        if (noteDao.getNoteByIdInVault(id, vaultId) != null) noteDao.updateAccentColorInVault(id, accentColor, vaultId)
     }
 
     fun searchNotes(query: String): Flow<List<Note>> {
-        return noteDao.searchNotes(query).map { entities ->
-            entities.map { it.toDomain() }
-        }
+        return activeVaultId.flatMapLatest { vaultId ->
+            noteDao.searchNotesByVaultId(query, vaultId)
+        }.map { entities -> entities.map { it.toDomain() } }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun searchNotesFts(query: String): Flow<List<Note>> {
         val sanitized = sanitizeFtsQuery(query)
         if (sanitized.isBlank()) return allNotes
-        return noteDao.searchNotesFts(sanitized).flatMapLatest { ftsResults ->
-            if (ftsResults.isNotEmpty()) {
-                flowOf(ftsResults.map { it.toDomain() })
-            } else {
-                noteDao.searchNotes(query).map { entities -> entities.map { it.toDomain() } }
+        return activeVaultId.flatMapLatest { vaultId ->
+            noteDao.searchNotesFtsByVaultId(sanitized, vaultId).flatMapLatest { ftsResults ->
+                if (ftsResults.isNotEmpty()) flowOf(ftsResults.map { it.toDomain() })
+                else noteDao.searchNotesByVaultId(query, vaultId).map { entities -> entities.map { it.toDomain() } }
             }
         }
     }
 
     companion object {
+        const val LOCKED_VAULT_ID = "__vault_locked__"
+
         fun sanitizeFtsQuery(query: String): String {
             val clean = query.replace(Regex("[\\^\"'*:\\-()~{}\\[\\]]"), " ")
                 .replace(Regex("\\b(OR|AND|NOT|NEAR)\\b", RegexOption.IGNORE_CASE), " ")
@@ -183,7 +224,8 @@ class NotesRepository(
         val links = mutableListOf<NoteLink>()
         for (match in matches) {
             val title = match.groupValues[1].trim()
-            val target = noteDao.getNoteByTitle(title)
+            val vaultId = currentVaultIdOrNull() ?: return emptyList()
+            val target = noteDao.getNoteByTitleInVault(title, vaultId)
             links.add(
                 NoteLink(
                     sourceNoteId = note.id,
@@ -197,7 +239,8 @@ class NotesRepository(
     }
 
     suspend fun getBacklinksForNote(noteTitle: String, noteId: String, aliases: List<String> = emptyList()): List<Backlink> = withContext(Dispatchers.Default) {
-        val allEntities = noteDao.getAllNotesDirect()
+        val vaultId = currentVaultIdOrNull() ?: return@withContext emptyList()
+        val allEntities = noteDao.getAllNotesDirectByVaultId(vaultId)
         val allNotes = allEntities.map { it.toDomain() }
         val backlinks = mutableListOf<Backlink>()
 
@@ -227,12 +270,14 @@ class NotesRepository(
     }
 
     suspend fun getUnlinkedMentionsForNote(note: Note): List<UnlinkedMention> = withContext(Dispatchers.Default) {
-        val allNotes = noteDao.getAllNotesDirect().map { it.toDomain() }
+        val vaultId = currentVaultIdOrNull() ?: return@withContext emptyList()
+        val allNotes = noteDao.getAllNotesDirectByVaultId(vaultId).map { it.toDomain() }
         UnlinkedMentionDetector.findUnlinkedMentions(note, allNotes)
     }
 
     suspend fun getBrokenLinks(): List<BrokenLinkItem> = withContext(Dispatchers.Default) {
-        val allNotes = noteDao.getAllNotesDirect().map { it.toDomain() }
+        val vaultId = currentVaultIdOrNull() ?: return@withContext emptyList()
+        val allNotes = noteDao.getAllNotesDirectByVaultId(vaultId).map { it.toDomain() }
         val brokenLinks = mutableListOf<BrokenLinkItem>()
 
         for (note in allNotes) {
@@ -280,7 +325,8 @@ class NotesRepository(
     }
 
     suspend fun getTagsWithCounts(): List<Tag> {
-        val notes = noteDao.getAllNotesDirect()
+        val vaultId = currentVaultIdOrNull() ?: return emptyList()
+        val notes = noteDao.getAllNotesDirectByVaultId(vaultId)
         val tagCounts = mutableMapOf<String, Int>()
         notes.forEach { n ->
             val tags = n.tags.split(",").asSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -290,33 +336,34 @@ class NotesRepository(
     }
 
     suspend fun addFolder(name: String) {
-        val vaultId = multiVaultManager?.activeVault?.value?.id ?: "vault_personal"
+        val vaultId = requireCurrentVaultId()
         folderDao.insertFolder(FolderEntity(id = java.util.UUID.randomUUID().toString(), name = name, parentId = null, vaultId = vaultId))
     }
 
     suspend fun toggleTaskStatus(taskId: String, targetStatus: Boolean? = null) {
-        val task = taskDao.getTaskById(taskId) ?: return
-        val newStatus = targetStatus ?: !task.isCompleted
-        taskDao.updateTaskStatus(taskId, newStatus)
-        if (newStatus) {
-            taskSchedulerManager?.cancelTaskReminder(taskId)
-        }
+        val vaultId = currentVaultIdOrNull() ?: return
+        val task = taskDao.getTaskByIdInVault(taskId, vaultId) ?: return
+        val noteEntity = noteDao.getNoteByIdInVault(task.noteId, vaultId) ?: return
+        if (noteEntity.isLocked || noteEntity.tags.split(",").any {
+                it.trim().equals("locked", true) || it.trim().equals("secret", true)
+            }
+        ) return
 
-        // Sync Markdown body of note
-        val noteEntity = noteDao.getNoteById(task.noteId) ?: return
+        val newStatus = targetStatus ?: !task.isCompleted
         val lines = noteEntity.body.lines().toMutableList()
-        if ((task.lineNumber in 1..lines.size)) {
-            val lineIdx = task.lineNumber - 1
-            val line = lines[lineIdx]
-            val newCheck = if (newStatus) "- [x]" else "- [ ]"
-            val updatedLine = line.replace(Regex("^\\s*-\\s*\\[([ xX])\\]"), newCheck)
-            lines[lineIdx] = updatedLine
-            val updatedEntity = noteEntity.copy(body = lines.joinToString("\n"), updatedAt = System.currentTimeMillis())
-            noteDao.insertNote(updatedEntity)
-        }
+        if (task.lineNumber !in 1..lines.size) return
+        val lineIdx = task.lineNumber - 1
+        val line = lines[lineIdx]
+        val newCheck = if (newStatus) "- [x]" else "- [ ]"
+        val updatedLine = line.replace(Regex("^\\s*-\\s*\\[([ xX])\\]"), newCheck)
+        lines[lineIdx] = updatedLine
+        noteDao.insertNote(noteEntity.copy(body = lines.joinToString("\n"), updatedAt = System.currentTimeMillis()))
+        taskDao.updateTaskStatus(taskId, newStatus)
+        if (newStatus) taskSchedulerManager?.cancelTaskReminder(taskId)
     }
 
     private suspend fun syncTasksForNote(note: Note) {
+        if (isLockedNote(note)) return
         taskDao.deleteTasksForNote(note.id)
         val lines = note.body.lines()
         val taskEntities = mutableListOf<TaskEntity>()

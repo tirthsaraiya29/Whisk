@@ -39,7 +39,7 @@ class KnowledgeAnalysisEngineTest {
     }
 
     private fun fakeNoteDao(): com.whisk.data.local.NoteDao {
-        return object : com.whisk.data.local.NoteDao {
+        return object : NoteDaoTestAdapter() {
             override fun getAllNotes(): kotlinx.coroutines.flow.Flow<List<com.whisk.data.local.NoteEntity>> = kotlinx.coroutines.flow.emptyFlow()
             override suspend fun getNoteById(id: String): com.whisk.data.local.NoteEntity? = null
             override suspend fun getNoteByTitle(title: String): com.whisk.data.local.NoteEntity? = null

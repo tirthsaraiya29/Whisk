@@ -53,6 +53,9 @@ interface IndexingStateDao {
     @Query("DELETE FROM indexing_states")
     suspend fun deleteAllIndexingStates(): Int
 
+    @Query("DELETE FROM indexing_states WHERE objectId IN (SELECT id FROM notes WHERE vaultId = :vaultId)")
+    suspend fun deleteIndexingStatesByVaultId(vaultId: String): Int
+
     @Query("UPDATE indexing_states SET status = 'PENDING', failureReason = 'Recovered from interrupted indexing' WHERE status = 'INDEXING'")
     suspend fun resetStuckIndexingStates(): Int
 }

@@ -5,6 +5,7 @@ import com.whisk.data.repository.McpRepository
 import com.whisk.domain.model.McpTool
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,46 +37,51 @@ class McpRepositoryTest {
 
         val emptyEndpoint = repository.validateEndpoint("   ")
         assertTrue("Empty endpoint should be rejected", emptyEndpoint is EndpointValidationResult.Invalid)
+
+        listOf(
+            "https://user:secret@mcp.example.com/rpc",
+            "https://mcp.example.com/rpc?token=secret",
+            "https://mcp.example.com/rpc#fragment",
+        ).forEach { endpoint ->
+            assertTrue("Endpoint must reject embedded credentials/query/fragment: $endpoint",
+                repository.validateEndpoint(endpoint) is EndpointValidationResult.Invalid)
+        }
     }
 
     @Test
     fun testPendingApprovalObservableStateBeforeUiSubscription() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-        val repository = McpRepository()
-        val endpoint = "http://localhost:8080/mcp"
-        val toolName = "github_create_issue"
-        val argsJson = """{"title":"Security Fix"}"""
+        val endpoint = McpRepository.BUILTIN_HUB_URL
+        val repository = McpRepository(mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub())
+        check(repository.connectAndDiscoverTools(endpoint)) { "Built-in hub connection failed" }
 
-        // Invoke tool asynchronously (will pause waiting for user approval)
+        val toolName = "create_vault_note"
+        check(repository.requiresApproval(endpoint, toolName)) { "Write tool was incorrectly classified as read-only" }
+        val argsJson = """{"title":"Security Fix","body":"test"}"""
+
         val invokeDeferred = async {
-            repository.invokeTool(endpoint, toolName, argsJson, timeoutMs = 5000L)
+            repository.invokeTool(endpoint, toolName, argsJson, timeoutMs = 10_000L)
+        }
+        val pendingRequests = kotlinx.coroutines.withTimeout(4_000L) {
+            repository.pendingApprovalRequests.first { it.isNotEmpty() }
+        }
+        check(pendingRequests.any { it.toolName == toolName }) {
+            "Approval request did not contain the invoked tool: $pendingRequests"
         }
 
-        // Wait until pending request is posted
-        var pendingRequests = repository.pendingApprovalRequests.value
-        var attempts = 0
-        while (pendingRequests.isEmpty() && attempts < 20) {
-            kotlinx.coroutines.delay(50)
-            pendingRequests = repository.pendingApprovalRequests.value
-            attempts++
-        }
-
-        assertEquals(1, pendingRequests.size)
-        assertEquals(toolName, pendingRequests.first().toolName)
-
-        // Resolve approval
-        repository.resolveApproval(pendingRequests.first().id, approved = true)
-
+        repository.resolveApproval(pendingRequests.first { it.toolName == toolName }.id, approved = true)
         val result = invokeDeferred.await()
-        // Result was executed (or attempted HTTP call)
-        assertTrue(result.contains("Tool call failed") || result.contains("Execution error") || result.contains("successfully"))
+        check(!result.contains("Execution denied or timed out")) {
+            "Approved tool execution was denied or timed out: $result"
+        }
     }
 
     @Test
     fun testRejectionAndTimeoutHandling() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-        val repository = McpRepository()
-        val endpoint = "http://localhost:8080/mcp"
-        val toolName = "github_delete_branch"
-        val argsJson = """{"branch":"main"}"""
+        val endpoint = McpRepository.BUILTIN_HUB_URL
+        val repository = McpRepository(mcpToolServerHub = com.whisk.data.mcp.McpToolServerHub())
+        assertTrue(repository.connectAndDiscoverTools(endpoint))
+        val toolName = "create_vault_note"
+        val argsJson = """{"title":"Denied","body":"test"}"""
 
         val invokeDeferred = async {
             repository.invokeTool(endpoint, toolName, argsJson, timeoutMs = 1000L)
@@ -120,6 +126,7 @@ class McpRepositoryTest {
         val repository = McpRepository()
         val endpoint = "http://localhost:8080/mcp"
 
+        repository.setServerTrust(endpoint, trusted = true)
         val writeTools = listOf(
             "github_create_issue",
             "github_update_pull_request",
@@ -136,7 +143,7 @@ class McpRepositoryTest {
         val readTools = listOf("github_search_repositories", "github_get_issue", "github_list_commits")
 
         writeTools.forEach { name ->
-            assertTrue("Expected $name to require approval", repository.requiresApproval(endpoint, name))
+            assertTrue("Server-level trust must not authorize $name", repository.requiresApproval(endpoint, name))
         }
 
         readTools.forEach { name ->

@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import com.whisk.data.repository.NotesRepository
+import com.whisk.data.local.SecureStorageManager
 import com.whisk.domain.model.Note
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,11 +19,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.PrintWriter
 import java.net.InetAddress
 import java.util.UUID
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 
@@ -69,9 +72,15 @@ data class P2PUiState(
 class P2PCollaborationManager(
     private val context: Context,
     private val notesRepository: NotesRepository,
-    private val deviceId: String = UUID.randomUUID().toString(),
-    private val deviceName: String = "${Build.MANUFACTURER} ${Build.MODEL}"
+    deviceId: String? = null,
+    private val deviceName: String = "${Build.MANUFACTURER} ${Build.MODEL}",
 ) {
+    private val hasInjectedDeviceId = !deviceId.isNullOrBlank()
+    private val secureStorageManager by lazy { SecureStorageManager(context) }
+    private val deviceId: String = deviceId?.takeIf { it.isNotBlank() }
+        ?: secureStorageManager.getSecret("p2p_device_id").ifBlank {
+            UUID.randomUUID().toString().also { secureStorageManager.saveSecret("p2p_device_id", it) }
+        }
     private val nsdManager: NsdManager? by lazy { context.getSystemService(Context.NSD_SERVICE) as? NsdManager }
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -130,7 +139,7 @@ class P2PCollaborationManager(
 
         override fun onServiceLost(serviceInfo: NsdServiceInfo) {
             _uiState.update { state ->
-                state.copy(discoveredPeers = state.discoveredPeers.filter { it.id != serviceInfo.serviceName })
+                state.copy(discoveredPeers = state.discoveredPeers.filter { it.name != serviceInfo.serviceName })
             }
         }
 
@@ -154,7 +163,7 @@ class P2PCollaborationManager(
                 localPort = serverSocket!!.localPort
 
                 val serviceInfo = NsdServiceInfo().apply {
-                    serviceName = "Whisk-${deviceName.take(12)}"
+                    serviceName = "Whisk-${UUID.randomUUID().toString().take(8)}"
                     serviceType = this@P2PCollaborationManager.serviceType
                     port = localPort
                 }
@@ -184,50 +193,56 @@ class P2PCollaborationManager(
 
     companion object {
         const val MAX_PAYLOAD_BYTES = 10 * 1024 * 1024 // 10 MB limit for incoming P2P payload line
+        const val MAX_SYNC_NOTES = 5_000
+        const val MAX_NOTE_BODY_BYTES = 1 * 1024 * 1024
     }
 
-    private val authorizedPeerDeviceIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
+    /**
+     * ID-only authorization is deliberately disabled. The current transport does not bind
+     * the advertised device ID to a persistent cryptographic peer identity, so accepting an
+     * ID here would permit spoofing. A future pairing flow must pin keys/certificates first.
+     */
+    @Deprecated("ID-only peer authorization is insecure; P2P remains disabled until mutual pairing exists.")
     fun authorizePeerDevice(peerDeviceId: String) {
-        authorizedPeerDeviceIds.add(peerDeviceId)
+        // Fail closed. Do not persist or trust caller-supplied device identifiers.
     }
 
+    @Deprecated("No cryptographically authenticated pairing exists yet.")
     fun revokePeerDevice(peerDeviceId: String) {
-        authorizedPeerDeviceIds.remove(peerDeviceId)
+        // No-op: no peer IDs are trusted by this implementation.
     }
 
-    fun isPeerAuthorized(peerDeviceId: String): Boolean {
-        return peerDeviceId == deviceId || authorizedPeerDeviceIds.contains(peerDeviceId)
-    }
+    fun isPeerAuthorized(peerDeviceId: String): Boolean = false
 
-    private fun readBoundedLine(reader: BufferedReader, maxBytes: Int): String? {
-        val sb = StringBuilder()
-        var byteCount = 0
+    private fun readBoundedLine(input: InputStream, maxBytes: Int): String? {
+        val bytes = ByteArrayOutputStream()
         while (true) {
-            val ch = reader.read()
-            if (ch == -1) {
-                return if (sb.isEmpty()) null else sb.toString()
+            val next = input.read()
+            if (next == -1) {
+                if (bytes.size() == 0) return null
+                break
             }
-            if (ch == '\n'.code) {
-                if (sb.isNotEmpty() && sb.last() == '\r') {
-                    sb.deleteCharAt(sb.length - 1)
-                }
-                return sb.toString()
-            }
-            sb.append(ch.toChar())
-            byteCount++
-            if (byteCount > maxBytes) {
+            if (next == '\n'.code) break
+            if (bytes.size() >= maxBytes) {
                 throw IllegalStateException("Incoming P2P payload line exceeded maximum allowed size of $maxBytes bytes")
             }
+            bytes.write(next)
         }
+        val payload = bytes.toByteArray().let { data ->
+            if (data.isNotEmpty() && data.last() == '\r'.code.toByte()) data.copyOf(data.size - 1) else data
+        }
+        return Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(payload))
+            .toString()
     }
 
     private suspend fun handleIncomingSync(socket: SSLSocket) = withContext(Dispatchers.IO) {
         try {
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
             val writer = PrintWriter(socket.getOutputStream(), true)
 
-            val line = readBoundedLine(reader, MAX_PAYLOAD_BYTES)
+            val line = readBoundedLine(socket.getInputStream(), MAX_PAYLOAD_BYTES)
             if (line != null) {
                 val payload = json.decodeFromString<P2PSyncPayload>(line)
 
@@ -241,8 +256,18 @@ class P2PCollaborationManager(
 
                 var mergedCount = 0
 
+                require(payload.senderDeviceId.isNotBlank() && payload.senderDeviceId.length <= 128) {
+                    "Invalid P2P sender identity"
+                }
+                require(payload.notes.size <= MAX_SYNC_NOTES) { "P2P sync contains too many notes" }
+                val seenNoteIds = mutableSetOf<String>()
                 payload.notes.forEach { remoteNote ->
+                    if (remoteNote.id.isBlank() || !seenNoteIds.add(remoteNote.id)) return@forEach
+                    if (remoteNote.title.isBlank() || remoteNote.body.toByteArray(Charsets.UTF_8).size > MAX_NOTE_BODY_BYTES) return@forEach
+                    if (remoteNote.tags.any { it.equals("locked", true) || it.equals("secret", true) }) return@forEach
                     val local = notesRepository.getNoteById(remoteNote.id)
+                    // Never let a peer overwrite a locally protected note.
+                    if (local?.isLocked == true) return@forEach
                     if (local == null || remoteNote.updatedAt > local.updatedAt) {
                         notesRepository.saveNote(
                             Note(
@@ -276,9 +301,13 @@ class P2PCollaborationManager(
     }
 
     suspend fun syncWithPeer(peer: P2PPeer) = withContext(Dispatchers.IO) {
+        if (!isPeerAuthorized(peer.id)) {
+            _uiState.update { it.copy(isSyncing = false, lastSyncMessage = "Peer is not paired or has been revoked.") }
+            return@withContext
+        }
         _uiState.update { it.copy(isSyncing = true, lastSyncMessage = "Connecting to ${peer.name}...") }
         try {
-            val notes = notesRepository.getAllNotesDirect()
+            val notes = notesRepository.getAllNotesDirect().filter { !it.isLocked }
             val transfers = notes.map {
                 P2PNoteTransfer(
                     id = it.id,
@@ -295,18 +324,22 @@ class P2PCollaborationManager(
                     accentColor = it.accentColor,
                 )
             }
+            require(transfers.size <= MAX_SYNC_NOTES) { "Too many notes for a single P2P sync" }
             val payload = P2PSyncPayload(
                 senderDeviceId = deviceId,
                 senderName = deviceName,
-                notes = transfers
+                notes = transfers,
             )
+            val serializedPayload = json.encodeToString(payload)
+            require(serializedPayload.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
+                "P2P sync payload exceeds the maximum allowed size"
+            }
 
             val socket: SSLSocket = P2PTlsSecurity.createSSLSocket(peer.hostAddress, peer.port) // lgtm[java/unsafe-cert-trust]
             val writer = PrintWriter(socket.getOutputStream(), true)
-            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
 
-            writer.println(json.encodeToString(payload))
-            val response = readBoundedLine(reader, MAX_PAYLOAD_BYTES)
+            writer.println(serializedPayload)
+            val response = readBoundedLine(socket.getInputStream(), MAX_PAYLOAD_BYTES)
             socket.close()
 
             _uiState.update {

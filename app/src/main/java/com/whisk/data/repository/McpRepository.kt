@@ -16,6 +16,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -24,6 +27,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URI
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -87,6 +91,8 @@ class McpRepository(
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private val _serverConfigs = MutableStateFlow<List<McpServerConfig>>(
@@ -137,6 +143,10 @@ class McpRepository(
             return EndpointValidationResult.Invalid("Malformed URI syntax: ${e.message}")
         }
 
+        if (uri.rawUserInfo != null || uri.rawFragment != null || uri.rawQuery != null) {
+            return EndpointValidationResult.Invalid("Credentials, query strings and fragments are not allowed in MCP endpoint URLs")
+        }
+
         val scheme = uri.scheme?.lowercase()
             ?: return EndpointValidationResult.Invalid("Missing URI scheme (must be https or http for local development)")
 
@@ -176,22 +186,43 @@ class McpRepository(
         _activeServer.value = config
     }
 
+    /**
+     * Server trust is a connection-level acknowledgement only. It never grants permission
+     * to execute write-capable tools; those require an explicit per-tool grant.
+     */
     fun setServerTrust(endpointUrl: String, trusted: Boolean) {
         trustedServers[endpointUrl] = trusted
+        secureStorageManager?.let {
+            if (trusted) it.saveSecret(trustStorageKey("server", endpointUrl), "true")
+            else it.removeSecret(trustStorageKey("server", endpointUrl))
+        }
     }
 
     fun trustTool(endpointUrl: String, toolName: String) {
         explicitlyTrustedTools.getOrPut(endpointUrl) { ConcurrentHashMap.newKeySet() }.add(toolName)
+        secureStorageManager?.saveSecret(trustStorageKey("tool", "$endpointUrl|$toolName"), "true")
     }
 
     fun revokeToolTrust(endpointUrl: String, toolName: String) {
         explicitlyTrustedTools[endpointUrl]?.remove(toolName)
+        secureStorageManager?.removeSecret(trustStorageKey("tool", "$endpointUrl|$toolName"))
+    }
+
+    private fun trustStorageKey(kind: String, value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return "mcp_trust_${kind}_$digest"
+    }
+
+    private fun hasExplicitToolTrust(endpointUrl: String, toolName: String): Boolean {
+        return explicitlyTrustedTools[endpointUrl]?.contains(toolName) == true ||
+            secureStorageManager?.getSecret(trustStorageKey("tool", "$endpointUrl|$toolName")) == "true"
     }
 
     fun requiresApproval(endpointUrl: String, toolName: String): Boolean {
-        if (trustedServers[endpointUrl] == true) return false
-        if (explicitlyTrustedTools[endpointUrl]?.contains(toolName) == true) return false
-        // Default-deny: only confidently read-only verbs are approval-free.
+        if (hasExplicitToolTrust(endpointUrl, toolName)) return false
+        // Server-level trust never bypasses per-tool authorization.
         return !isReadOnlyToolName(toolName)
     }
 
@@ -277,9 +308,19 @@ class McpRepository(
 
         try {
             val initRequestId = UUID.randomUUID().toString()
-            val initPayload = """
-                {"jsonrpc":"2.0","id":"$initRequestId","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{"roots":{"listChanged":true}},"clientInfo":{"name":"Whisk","version":"1.0.0"}}}
-            """.trimIndent()
+            val initPayload = buildJsonObject {
+                put("jsonrpc", JsonPrimitive("2.0"))
+                put("id", JsonPrimitive(initRequestId))
+                put("method", JsonPrimitive("initialize"))
+                put("params", buildJsonObject {
+                    put("protocolVersion", JsonPrimitive("2024-11-05"))
+                    put("capabilities", buildJsonObject { put("roots", buildJsonObject { put("listChanged", JsonPrimitive(true)) }) })
+                    put("clientInfo", buildJsonObject {
+                        put("name", JsonPrimitive("Whisk"))
+                        put("version", JsonPrimitive("1.0.0"))
+                    })
+                })
+            }.toString()
 
             val initBody = initPayload.toRequestBody("application/json".toMediaType())
             val initReqBuilder = Request.Builder().url(endpointUrl).post(initBody)
@@ -324,10 +365,20 @@ class McpRepository(
             val toolsList = mutableListOf<McpTool>()
             var nextCursor: String? = null
 
+            var pageCount = 0
             do {
+                pageCount++
+                require(pageCount <= 100) { "MCP server returned too many tool-list pages" }
                 val listRequestId = UUID.randomUUID().toString()
-                val paramsJson = if (nextCursor.isNullOrBlank()) "{}" else """{"cursor":"$nextCursor"}"""
-                val listPayload = """{"jsonrpc":"2.0","id":"$listRequestId","method":"tools/list","params":$paramsJson}"""
+                val params = if (nextCursor.isNullOrBlank()) JsonObject(emptyMap()) else buildJsonObject {
+                    put("cursor", JsonPrimitive(nextCursor))
+                }
+                val listPayload = buildJsonObject {
+                    put("jsonrpc", JsonPrimitive("2.0"))
+                    put("id", JsonPrimitive(listRequestId))
+                    put("method", JsonPrimitive("tools/list"))
+                    put("params", params)
+                }.toString()
 
                 val listBody = listPayload.toRequestBody("application/json".toMediaType())
                 val listReqBuilder = Request.Builder().url(endpointUrl).post(listBody)
@@ -356,8 +407,12 @@ class McpRepository(
                         for (item in toolsArray) {
                             val toolObj = item.jsonObject
                             val name = toolObj["name"]?.jsonPrimitive?.content ?: ""
+                            if (name.isBlank() || toolsList.any { it.name == name }) continue
+                            require(toolsList.size < 500) { "MCP server exposed too many tools" }
                             val desc = toolObj["description"]?.jsonPrimitive?.content ?: ""
-                            val schema = toolObj["inputSchema"]?.toString() ?: "{}"
+                            val schemaElement = toolObj["inputSchema"]
+                            val schema = schemaElement?.toString() ?: "{}"
+                            require(schemaElement is JsonObject) { "MCP tool '$name' has an invalid input schema" }
 
                             toolsList.add(
                                 McpTool(
@@ -400,11 +455,22 @@ class McpRepository(
         argumentsJson: String,
         timeoutMs: Long = 60_000L,
     ): String = withContext(Dispatchers.IO) {
-        val validation = validateEndpoint(endpointUrl)
-        if (validation is EndpointValidationResult.Invalid) {
-            val errorMsg = "Invalid MCP endpoint: ${validation.reason}"
-            logExecution(toolName, argumentsJson, "FAILED", errorMsg, endpointUrl)
-            return@withContext errorMsg
+        if (endpointUrl != BUILTIN_HUB_URL) {
+            val validation = validateEndpoint(endpointUrl)
+            if (validation is EndpointValidationResult.Invalid) {
+                val errorMsg = "Invalid MCP endpoint: ${validation.reason}"
+                logExecution(toolName, argumentsJson, "FAILED", errorMsg, endpointUrl)
+                return@withContext errorMsg
+            }
+        }
+
+        val discoveredTool = _discoveredTools.value.firstOrNull {
+            it.name == toolName && it.serverEndpoint == endpointUrl
+        }
+        if (discoveredTool == null) {
+            val error = "Tool '$toolName' has not been discovered from this MCP endpoint"
+            logExecution(toolName, argumentsJson, "FAILED", error, endpointUrl)
+            return@withContext error
         }
 
         val requestId = UUID.randomUUID().toString()
@@ -478,10 +544,31 @@ class McpRepository(
 
             val jsonRpcId = UUID.randomUUID().toString()
             val cleanArgs = argumentsJson.ifBlank { "{}" }
-            val payload = """{"jsonrpc":"2.0","id":"$jsonRpcId","method":"tools/call","params":{"name":"$toolName","arguments":$cleanArgs}}"""
+            val parsedArguments = try {
+                jsonParser.parseToJsonElement(cleanArgs) as? JsonObject
+                    ?: throw IllegalArgumentException("Tool arguments must be a JSON object")
+            } catch (e: Exception) {
+                val error = "Invalid MCP tool arguments: ${e.message}"
+                val updatedLog = initialLog.copy(status = "FAILED", result = error)
+                _executionLogs.value = _executionLogs.value.map { if (it.id == requestId) updatedLog else it }
+                return@withContext error
+            }
+            val payload = buildJsonObject {
+                put("jsonrpc", JsonPrimitive("2.0"))
+                put("id", JsonPrimitive(jsonRpcId))
+                put("method", JsonPrimitive("tools/call"))
+                put("params", buildJsonObject {
+                    put("name", JsonPrimitive(toolName))
+                    put("arguments", parsedArguments)
+                })
+            }.toString()
 
             val body = payload.toRequestBody("application/json".toMediaType())
-            val request = Request.Builder().url(endpointUrl).post(body).build()
+            val requestBuilder = Request.Builder().url(endpointUrl).post(body)
+            serverSessionIds[endpointUrl]?.let { requestBuilder.header("Mcp-Session-Id", it) }
+            val authToken = secureStorageManager?.getSecret("mcp_auth_$endpointUrl", "")
+            if (!authToken.isNullOrBlank()) requestBuilder.header("Authorization", "Bearer $authToken")
+            val request = requestBuilder.build()
             val call = client.newCall(request)
 
             val response = try {

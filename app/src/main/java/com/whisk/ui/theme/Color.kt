@@ -2,37 +2,37 @@ package com.whisk.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Pure Monochrome Standard Colors
 val TrueBlack = Color(0xFF000000)
 val TrueWhite = Color(0xFFFFFFFF)
 
-// Obsidian Charcoal Dark Theme Palette
-val DarkSurface = Color(0xFF0F0F10)
-val DarkSurfaceVariant = Color(0xFF18181B)
-val DarkSurfaceElevated = Color(0xFF27272A)
-val DarkHairline = Color(0xFF27272A)
-val DarkBorder = Color(0xFF3F3F46)
-val DarkTextPrimary = Color(0xFFF4F4F5)
-val DarkTextSecondary = Color(0xFFA1A1AA)
-val DarkTextMuted = Color(0xFF71717A)
+// Whisk's ink-and-slate dark workspace palette.
+val DarkSurface = Color(0xFF0B0F14)
+val DarkSurfaceVariant = Color(0xFF121923)
+val DarkSurfaceElevated = Color(0xFF1A2431)
+val DarkHairline = Color(0xFF202B39)
+val DarkBorder = Color(0xFF314155)
+val DarkTextPrimary = Color(0xFFF1F5F9)
+val DarkTextSecondary = Color(0xFFA7B4C5)
+val DarkTextMuted = Color(0xFF728197)
 
-// Obsidian Paper Light Theme Palette
-val LightSurface = Color(0xFFF8F9FA)
-val LightSurfaceVariant = Color(0xFFF1F3F5)
+// A cool paper palette with stronger separation between canvas and content.
+val LightSurface = Color(0xFFF5F7FB)
+val LightSurfaceVariant = Color(0xFFEEF2F7)
 val LightSurfaceElevated = Color(0xFFFFFFFF)
-val LightHairline = Color(0xFFE9ECEF)
-val LightBorder = Color(0xFFCED4DA)
-val LightTextPrimary = Color(0xFF212529)
-val LightTextSecondary = Color(0xFF495057)
-val LightTextMuted = Color(0xFF868E96)
+val LightHairline = Color(0xFFE4EAF2)
+val LightBorder = Color(0xFFD5DFEA)
+val LightTextPrimary = Color(0xFF172033)
+val LightTextSecondary = Color(0xFF536176)
+val LightTextMuted = Color(0xFF7C899B)
 
-// Brand & Semantic Accent Colors (Obsidian Purple & Crisp Slate)
-val WhiskPurple = Color(0xFF7C3AED)
-val WhiskBlue = Color(0xFF3B82F6)
-val WhiskIndigo = Color(0xFF6366F1)
-val NothingRed = Color(0xFFEF4444)
-val StatusGreen = Color(0xFF10B981)
-val StatusAmber = Color(0xFFF59E0B)
+// Whisk's signature violet with restrained supporting accents.
+val WhiskPurple = Color(0xFF7164E8)
+val WhiskBlue = Color(0xFF4776E6)
+val WhiskIndigo = Color(0xFF665DE8)
+val WhiskTeal = Color(0xFF35B9A5)
+val NothingRed = Color(0xFFE05262)
+val StatusGreen = Color(0xFF20A779)
+val StatusAmber = Color(0xFFD99A32)
 
 data class ThemeColorTokens(
     val surface: Color,

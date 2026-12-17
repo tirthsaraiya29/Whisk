@@ -63,7 +63,9 @@ object WhiskVaultKeyStore {
     /** Cipher used by BiometricPrompt to authorize use of the actual note-encryption key. */
     @Throws(GeneralSecurityException::class)
     fun createAuthenticationCipher(): Cipher =
-        Cipher.getInstance(TRANSFORMATION) // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
+        // Android Keystore generates a fresh random 96-bit GCM IV for each ENCRYPT_MODE init.
+        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
+        Cipher.getInstance(TRANSFORMATION)
             .apply { init(Cipher.ENCRYPT_MODE, getSecretKey()) }
 
     private fun aad(noteId: String, vaultId: String): ByteArray =
@@ -80,7 +82,9 @@ object WhiskVaultKeyStore {
         vaultId: String = "",
     ): String {
         if (plaintext.isEmpty()) return ""
-        val cipher = Cipher.getInstance(TRANSFORMATION) // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
+        // Android Keystore generates a fresh random 96-bit GCM IV for each ENCRYPT_MODE init.
+        // nosemgrep: kotlin.lang.security.gcm-detection.gcm-detection
+        val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getSecretKey())
         cipher.updateAAD(aad(noteId, vaultId))
         val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))

@@ -30,7 +30,7 @@ class BrutalistNavigationTest {
         assertEquals("Vault", NavDestination.Notes.label)
         assertEquals("Search", NavDestination.Search.label)
         assertEquals("Graph", NavDestination.Graph.label)
-        assertEquals("AI Assistant", NavDestination.AI.label)
+        assertEquals("AI", NavDestination.AI.label)
         assertEquals("Settings", NavDestination.Settings.label)
     }
 

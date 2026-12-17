@@ -399,6 +399,12 @@ class NotesRepository(
     }
 
     suspend fun seedWelcomeNoteIfEmpty() {
+        val allNotes = getAllNotesDirect()
+        allNotes.filter { it.title.contains("Untitled NArchitecture", ignoreCase = true) }.forEach { corrupted ->
+            val updated = corrupted.copy(title = "Architecture Overview")
+            saveNote(updated)
+        }
+
         val existing = getNoteById("welcome_note_001")
         if (existing == null || !existing.body.contains("```mermaid")) {
             val welcomeNote = Note(

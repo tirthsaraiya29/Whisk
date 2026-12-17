@@ -41,7 +41,7 @@
         </aapt:attr>
     </path>
 
-    <!-- Center-Right Facet (Vercel Cyan Gradient) -->
+    <!-- Center-Right Facet (Whisk Signature Purple Gradient) -->
     <path android:pathData="M 54,46 L 69,70 L 62,70 L 54,53 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -50,13 +50,13 @@
                 android:endX="69"
                 android:endY="70"
                 android:type="linear">
-                <item android:color="#00F0FF" android:offset="0.0" />
-                <item android:color="#00A3FF" android:offset="1.0" />
+                <item android:color="#7164E8" android:offset="0.0" />
+                <item android:color="#4776E6" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Right Outer Facet (Electric Blue Cyan Gradient) -->
+    <!-- Right Outer Facet (Electric Indigo Violet Gradient) -->
     <path android:pathData="M 69,70 L 80,35 L 73,35 L 62,70 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -65,8 +65,8 @@
                 android:endX="80"
                 android:endY="35"
                 android:type="linear">
-                <item android:color="#00A3FF" android:offset="0.0" />
-                <item android:color="#00F0FF" android:offset="1.0" />
+                <item android:color="#4776E6" android:offset="0.0" />
+                <item android:color="#7164E8" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
@@ -74,7 +74,7 @@
     <!-- Top Apex Glowing Precision Diamond Notch -->
     <path
         android:pathData="M 54,34 L 58,38 L 54,42 L 50,38 Z"
-        android:fillColor="#00F0FF" />
+        android:fillColor="#7164E8" />
 
     <!-- Bottom Dynamic Whisk Energy Curve -->
     <path
@@ -88,9 +88,9 @@
                 android:endX="83"
                 android:endY="75"
                 android:type="linear">
-                <item android:color="#0000F0FF" android:offset="0.0" />
-                <item android:color="#FF00F0FF" android:offset="0.5" />
-                <item android:color="#00D71921" android:offset="1.0" />
+                <item android:color="#007164E8" android:offset="0.0" />
+                <item android:color="#FF7164E8" android:offset="0.5" />
+                <item android:color="#004776E6" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
@@ -98,5 +98,5 @@
     <!-- Center Apex Flare Ring -->
     <path
         android:pathData="M 54,38 m -5,0 a 5,5 0 1,0 10,0 a 5,5 0 1,0 -10,0"
-        android:fillColor="#3000F0FF" />
+        android:fillColor="#307164E8" />
 </vector>

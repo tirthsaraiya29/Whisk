@@ -67,4 +67,16 @@ interface ChatDao {
         insertSession(session)
         insertMessages(messages)
     }
+
+    @Transaction
+    suspend fun saveMessageWithSessionCheck(
+        session: ChatSessionEntity,
+        message: ChatMessageEntity,
+    ) {
+        val existing = getSessionById(session.id)
+        if (existing == null) {
+            insertSession(session)
+        }
+        insertMessage(message)
+    }
 }

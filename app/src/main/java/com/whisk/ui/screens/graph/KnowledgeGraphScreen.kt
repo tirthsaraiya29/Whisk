@@ -92,8 +92,8 @@ fun KnowledgeGraphScreen(
     var showDisplaySection by remember { mutableStateOf(false) }
     var showForcesSection by remember { mutableStateOf(false) }
 
-    var kRepulsion by remember { mutableFloatStateOf(14000f) }
-    var kAttraction by remember { mutableFloatStateOf(0.06f) }
+    var kRepulsion by remember { mutableFloatStateOf(35000f) }
+    var kAttraction by remember { mutableFloatStateOf(0.04f) }
     var maxNodesLimit by remember { mutableIntStateOf(80) }
 
     val nodeColorNote = MaterialTheme.colorScheme.primary
@@ -130,12 +130,12 @@ fun KnowledgeGraphScreen(
 
         val goldenAngle = 137.5f * (Math.PI / 180f).toFloat()
         nodes.forEachIndexed { i, node ->
-            val r = 90f * kotlin.math.sqrt(i.toFloat() + 1f)
+            val r = 220f * kotlin.math.sqrt(i.toFloat() + 1f)
             val theta = i * goldenAngle
             posMap[node.id] = Offset(500f + (r * cos(theta)), 500f + (r * sin(theta)))
         }
 
-        val iterations = 40
+        val iterations = 90
         val edgeList = state.graph.edges.filter { e -> posMap.containsKey(e.sourceId) && posMap.containsKey(e.targetId) }
 
         repeat(iterations) {
@@ -172,8 +172,8 @@ fun KnowledgeGraphScreen(
                 val p = posMap[node.id] ?: Offset.Zero
                 val d = disp[node.id] ?: Offset.Zero
                 val limitedD = Offset(
-                    d.x.coerceIn(-30f, 30f),
-                    d.y.coerceIn(-30f, 30f),
+                    d.x.coerceIn(-60f, 60f),
+                    d.y.coerceIn(-60f, 60f),
                 )
                 posMap[node.id] = p + limitedD
             }
@@ -262,8 +262,8 @@ fun KnowledgeGraphScreen(
                     }
                 }
 
-                nodes.forEach { node ->
-                    val rawPos = nodePositions[node.id] ?: return@forEach
+                nodes.forEachIndexed { index, node ->
+                    val rawPos = nodePositions[node.id] ?: return@forEachIndexed
                     val center = (rawPos * scale) + offset
                     val degree = nodeDegrees[node.id] ?: 1
                     val radius = (12f + (degree * 3f)).coerceIn(10f, 26f) * scale
@@ -287,11 +287,16 @@ fun KnowledgeGraphScreen(
                             fontWeight = FontWeight.Bold,
                         ),
                     )
+                    val labelY = if (index % 2 == 0) {
+                        center.y + radius + 4f
+                    } else {
+                        center.y - radius - textLayout.size.height - 4f
+                    }
                     drawText(
                         textLayoutResult = textLayout,
                         topLeft = Offset(
                             center.x - (textLayout.size.width / 2f),
-                            center.y + radius + 4f,
+                            labelY,
                         ),
                     )
                 }

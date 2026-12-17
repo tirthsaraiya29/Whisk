@@ -139,8 +139,10 @@ class AiViewModel(
         messageObserveJob?.cancel()
         messageObserveJob = viewModelScope.launch {
             chatRepository.getMessagesForSession(sessionId).collect { msgs ->
-                // Ensure interrupted status is preserved
-                _messages.value = msgs
+                // Ensure in-flight generating messages are preserved if Room flow emits initial empty state
+                if (!_isGenerating.value || msgs.isNotEmpty()) {
+                    _messages.value = msgs
+                }
             }
         }
     }
@@ -298,27 +300,26 @@ class AiViewModel(
             messages = currentMsgs,
         )
 
-        try {
-            chatRepository.saveSession(
-                session = currentSession,
-                provider = config.providerType.name,
-                model = config.selectedModel,
-                contextRef = _contextPayload.value.activeNote?.id,
-            )
-        } catch (_: Exception) {}
+        chatRepository.saveSession(
+            session = currentSession,
+            provider = config.providerType.name,
+            model = config.selectedModel,
+            contextRef = _contextPayload.value.activeNote?.id,
+        )
     }
 
     fun sendMessage(userText: String) {
         if (userText.isBlank()) return
         if (_isGenerating.value) return
 
+        var isNewSession = false
         if (_messages.value.isEmpty() || _activeSessionId.value == null) {
             val autoTitle = generateAutomaticTitle(userText)
             _activeSessionTitle.value = autoTitle
             if (_activeSessionId.value == null) {
                 val newId = UUID.randomUUID().toString()
                 _activeSessionId.value = newId
-                loadMessagesForActiveSession(newId)
+                isNewSession = true
             }
         }
 
@@ -345,8 +346,11 @@ class AiViewModel(
             // Await session creation and initial message persistence
             try {
                 persistCurrentSession()
-                chatRepository.saveMessage(currentSessionId, userMsg)
-                chatRepository.saveMessage(currentSessionId, initialAssistantMsg)
+                chatRepository.saveMessage(currentSessionId, userMsg, _activeSessionTitle.value)
+                chatRepository.saveMessage(currentSessionId, initialAssistantMsg, _activeSessionTitle.value)
+                if (isNewSession) {
+                    loadMessagesForActiveSession(currentSessionId)
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _isGenerating.value = false

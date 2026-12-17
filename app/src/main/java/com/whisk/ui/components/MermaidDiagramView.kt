@@ -89,20 +89,29 @@ fun MermaidDiagramView(
             </style>
             <script>
             $mermaidJs
+            try {
+                if (window.mermaid) {
+                    window.mermaid.initialize({
+                        startOnLoad: false,
+                        theme: '$themeName',
+                        securityLevel: 'loose',
+                        flowchart: { htmlLabels: true, curve: 'basis' }
+                    });
+                }
+            } catch (e) {
+                console.error("Mermaid initialize error", e);
+            }
             </script>
             <script>
                 document.addEventListener("DOMContentLoaded", function() {
                     try {
-                        if (window.mermaid) {
-                            window.mermaid.initialize({
-                                startOnLoad: true,
-                                theme: '$themeName',
-                                securityLevel: 'loose',
-                                flowchart: { htmlLabels: true, curve: 'basis' }
-                            });
+                        if (window.mermaid && typeof window.mermaid.run === 'function') {
+                            window.mermaid.run();
+                        } else if (window.mermaid && typeof window.mermaid.init === 'function') {
+                            window.mermaid.init(undefined, ".mermaid");
                         }
                     } catch (e) {
-                        console.error("Mermaid initialization failed", e);
+                        console.error("Mermaid render error", e);
                     }
                 });
             </script>

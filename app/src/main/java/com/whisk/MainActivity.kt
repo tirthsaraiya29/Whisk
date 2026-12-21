@@ -1,6 +1,7 @@
 package com.whisk
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
@@ -98,9 +99,12 @@ import com.whisk.ui.screens.tasks.TasksScreen
 import com.whisk.ui.screens.tasks.TasksViewModel
 import com.whisk.ui.screens.types.ObjectTypeManagementScreen
 import com.whisk.ui.screens.types.ObjectTypeManagementViewModel
+import com.whisk.ui.screens.viewer.MarkdownViewerScreen
+import com.whisk.ui.screens.viewer.MarkdownViewerViewModel
 import com.whisk.ui.screens.views.DatabaseViewsScreen
 import com.whisk.ui.screens.views.DatabaseViewsViewModel
 import com.whisk.ui.screens.vault.EnhancedVaultListScreen
+import kotlinx.coroutines.flow.MutableStateFlow
 
 import com.whisk.ui.screens.vault.EnhancedVaultListScreen
 import com.whisk.ui.theme.WhiskTheme
@@ -157,6 +161,44 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    private var pendingExportContent: String? = null
+
+    private var exportMarkdownLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        uri?.let { destUri ->
+            pendingExportContent?.let { content ->
+                lifecycleScope.launch {
+                    val success = exportImportRepository.writeMarkdownToUri(destUri, content)
+                    if (success) {
+                        Toast.makeText(this@MainActivity, "Exported markdown file", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "Failed to export markdown", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    var openMarkdownLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { fileUri ->
+            onOpenMarkdownUri?.invoke(fileUri)
+        }
+    }
+
+    private var onOpenMarkdownUri: ((Uri) -> Unit)? = null
+
+    fun registerOpenMarkdownCallback(callback: (Uri) -> Unit) {
+        onOpenMarkdownUri = callback
+    }
+
+    fun launchExportMarkdown(title: String, content: String) {
+        pendingExportContent = if (content.trimStart().startsWith("# ")) content else "# $title\n\n$content"
+        val fileName = "${title.ifBlank { "Note" }.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.md"
+        exportMarkdownLauncher.launch(fileName)
+    }
+
+    val pendingIntentUri = MutableStateFlow<Uri?>(null)
+    val pendingIntentText = MutableStateFlow<Pair<String, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -343,20 +385,33 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         when (intent.action) {
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
+                val uri = intent.data ?: intent.clipData?.getItemAt(0)?.uri
+                if (uri != null) {
+                    pendingIntentUri.value = uri
+                }
+            }
             Intent.ACTION_SEND -> {
-                if (intent.type == "text/plain") {
+                @Suppress("DEPRECATION")
+                val streamUri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                    ?: intent.clipData?.getItemAt(0)?.uri
+                    ?: intent.data
+                if (streamUri != null) {
+                    pendingIntentUri.value = streamUri
+                } else {
                     val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
                     val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: "Quick Capture"
                     if (sharedText.isNotBlank()) {
-                        lifecycleScope.launch {
-                            val newNote = Note(
-                                title = sharedSubject.ifBlank { "Quick Capture" },
-                                body = sharedText,
-                                createdAt = System.currentTimeMillis(),
-                            )
-                            notesRepository.saveNote(newNote)
-                            Toast.makeText(this@MainActivity, "Captured quick note to vault", Toast.LENGTH_SHORT).show()
-                        }
+                        pendingIntentText.value = Pair(sharedSubject, sharedText)
+                    }
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val clipData = intent.clipData
+                if (clipData != null && clipData.itemCount > 0) {
+                    val firstUri = clipData.getItemAt(0).uri
+                    if (firstUri != null) {
+                        pendingIntentUri.value = firstUri
                     }
                 }
             }
@@ -416,6 +471,38 @@ fun WhiskApp(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val allNotes by notesRepository.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    // Observe incoming intent Uris or text shared/opened from external apps
+    val pendingUri by (context as? MainActivity)?.pendingIntentUri?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val pendingText by (context as? MainActivity)?.pendingIntentText?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+
+    LaunchedEffect(pendingUri, isFirstLaunch) {
+        val uri = pendingUri
+        if (uri != null) {
+            navController.navigate("markdown_viewer?uri=${Uri.encode(uri.toString())}") {
+                launchSingleTop = true
+            }
+            (context as? MainActivity)?.pendingIntentUri?.value = null
+        }
+    }
+
+    LaunchedEffect(pendingText, isFirstLaunch) {
+        val textPair = pendingText
+        if (textPair != null) {
+            val (title, body) = textPair
+            navController.navigate("markdown_viewer?title=${Uri.encode(title)}&content=${Uri.encode(body)}") {
+                launchSingleTop = true
+            }
+            (context as? MainActivity)?.pendingIntentText?.value = null
+        }
+    }
+
+    // Register callback for external file picker
+    LaunchedEffect(Unit) {
+        (context as? MainActivity)?.registerOpenMarkdownCallback { fileUri ->
+            navController.navigate("markdown_viewer?uri=${Uri.encode(fileUri.toString())}")
+        }
+    }
 
     // Register hardware keyboard shortcuts (Ctrl+K, Ctrl+N)
     LaunchedEffect(Unit) {
@@ -525,6 +612,9 @@ fun WhiskApp(
                     onDismissHint = {
                         scope.launch { preferencesManager.dismissHint("links") }
                     },
+                    onOpenExternalMarkdown = {
+                        (context as? MainActivity)?.openMarkdownLauncher?.launch(arrayOf("text/markdown", "text/x-markdown", "text/plain", "*/*"))
+                    },
                 )
             }
 
@@ -592,6 +682,73 @@ fun WhiskApp(
                     onUpdateAccentColor = { color -> viewModel.updateAccentColor(color) },
                     onToggleBiometricLock = { viewModel.toggleBiometricLock() },
                     onUnlockNote = { viewModel.unlockNote() },
+                    onExportMarkdown = {
+                        (context as? MainActivity)?.launchExportMarkdown(state.note?.title ?: "Note", state.note?.body ?: "")
+                    },
+                    allNotes = allNotes,
+                )
+            }
+
+            // Dedicated Markdown Viewer Destination
+            composable(
+                route = "markdown_viewer?uri={uri}&title={title}&content={content}",
+                arguments = listOf(
+                    navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("content") { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
+            ) { backStackEntry ->
+                val uriString = backStackEntry.arguments?.getString("uri")
+                val titleArg = backStackEntry.arguments?.getString("title") ?: "Markdown Document"
+                val contentArg = backStackEntry.arguments?.getString("content") ?: ""
+
+                val viewModel: MarkdownViewerViewModel = viewModel(
+                    factory = viewModelFactory {
+                        MarkdownViewerViewModel(
+                            exportImportRepository = exportImportRepository,
+                            notesRepository = notesRepository,
+                        )
+                    },
+                )
+                val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+                LaunchedEffect(uriString, titleArg, contentArg) {
+                    if (!uriString.isNullOrBlank()) {
+                        val uri = Uri.parse(uriString)
+                        viewModel.loadFromUri(context, uri)
+                    } else {
+                        viewModel.loadFromRawContent(titleArg, contentArg)
+                    }
+                }
+
+                MarkdownViewerScreen(
+                    state = state,
+                    onTitleChange = { newTitle -> viewModel.updateTitle(newTitle) },
+                    onContentChange = { newContent -> viewModel.updateContent(newContent) },
+                    onToggleEditMode = { viewModel.toggleEditMode() },
+                    onSaveChanges = {
+                        viewModel.saveChanges(
+                            context = context,
+                            onSuccess = { Toast.makeText(context, "Saved changes", Toast.LENGTH_SHORT).show() },
+                            onError = { err -> Toast.makeText(context, err, Toast.LENGTH_SHORT).show() },
+                        )
+                    },
+                    onImportToVault = {
+                        viewModel.importToVault { noteId ->
+                            Toast.makeText(context, "Imported note to vault", Toast.LENGTH_SHORT).show()
+                            navController.navigate("note_detail/$noteId")
+                        }
+                    },
+                    onExportAsMarkdown = {
+                        (context as? MainActivity)?.launchExportMarkdown(state.title, state.content)
+                    },
+                    onBackClick = { navController.popBackStack() },
+                    onOpenNote = { target ->
+                        scope.launch {
+                            val targetNote = notesRepository.getNoteByTitle(target) ?: notesRepository.getNoteById(target)
+                            targetNote?.let { navController.navigate("note_detail/${it.id}") }
+                        }
+                    },
                     allNotes = allNotes,
                 )
             }

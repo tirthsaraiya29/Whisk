@@ -2,6 +2,7 @@ package com.whisk.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.room.withTransaction
 import com.whisk.data.local.ActivityEventEntity
 import com.whisk.data.local.CanvasEntity
@@ -320,6 +321,57 @@ class ExportImportRepository(
         }
         outputStream.write(markdownContent.toByteArray(Charsets.UTF_8))
         outputStream.flush()
+    }
+
+    suspend fun exportContentToStream(title: String, body: String, outputStream: OutputStream) = withContext(Dispatchers.IO) {
+        val markdownContent = if (body.trimStart().startsWith("# ")) {
+            body
+        } else {
+            buildString {
+                if (title.isNotBlank()) {
+                    append("# ").append(title).append("\n\n")
+                }
+                append(body)
+            }
+        }
+        outputStream.write(markdownContent.toByteArray(Charsets.UTF_8))
+        outputStream.flush()
+    }
+
+    suspend fun readMarkdownFromUri(uri: Uri): Pair<String, String> = withContext(Dispatchers.IO) {
+        var displayName = ""
+        try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIndex != -1 && cursor.moveToFirst()) {
+                    displayName = cursor.getString(nameIndex) ?: ""
+                }
+            }
+        } catch (_: Exception) {}
+
+        if (displayName.isBlank()) {
+            displayName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "Markdown File"
+        }
+
+        val rawText = context.contentResolver.openInputStream(uri)?.use { inputStream ->
+            inputStream.bufferedReader(Charsets.UTF_8).readText()
+        } ?: ""
+
+        val cleanTitle = displayName.removeSuffix(".md").removeSuffix(".markdown").removeSuffix(".txt").ifBlank { "Untitled Markdown" }
+        Pair(cleanTitle, rawText)
+    }
+
+    suspend fun writeMarkdownToUri(uri: Uri, content: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { outputStream ->
+                outputStream.write(content.toByteArray(Charsets.UTF_8))
+                outputStream.flush()
+            }
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
     }
 
     suspend fun exportVaultToZip(outputStream: OutputStream) = withContext(Dispatchers.IO) {

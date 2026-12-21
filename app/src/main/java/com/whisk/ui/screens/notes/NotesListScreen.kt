@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
@@ -85,6 +86,7 @@ fun NotesListScreen(
     onDismissHint: () -> Unit = {},
     onMenuClick: (() -> Unit)? = null,
     onCommandPaletteClick: (() -> Unit)? = null,
+    onOpenExternalMarkdown: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -112,6 +114,13 @@ fun NotesListScreen(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+
+                    IconButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenExternalMarkdown?.invoke()
+                    }) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = "Open External Markdown File")
                     }
 
                     IconButton(onClick = {

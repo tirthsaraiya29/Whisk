@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
@@ -112,6 +113,7 @@ fun NoteDetailScreen(
     onUpdateAccentColor: (String?) -> Unit = {},
     onToggleBiometricLock: () -> Unit = {},
     onUnlockNote: () -> Unit = {},
+    onExportMarkdown: (() -> Unit)? = null,
     allNotes: List<Note> = emptyList(),
 ) {
     val note = state.note ?: return
@@ -250,6 +252,14 @@ fun NoteDetailScreen(
                                     val clip = android.content.ClipData.newPlainText("Markdown", note.body)
                                     clipboard.setPrimaryClip(clip)
                                     Toast.makeText(context, "Copied Markdown to clipboard", Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export as Markdown (.md)") },
+                                leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onExportMarkdown?.invoke()
                                 },
                             )
                             DropdownMenuItem(

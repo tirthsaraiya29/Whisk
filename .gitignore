@@ -21,3 +21,7 @@ unsloth-tmp/
 # Release artifacts
 app/release/**unsloth-tmp/
 whisk-audit-report.md
+audit-findings-ledger.md
+whisk-audit/
+Android/
+jdk17/

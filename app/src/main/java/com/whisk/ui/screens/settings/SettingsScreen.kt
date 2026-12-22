@@ -107,6 +107,14 @@ fun SettingsScreen(
     onNavigateToTypes: (() -> Unit)? = null,
     onRunVaultHealthScanner: (() -> Unit)? = null,
     onMenuClick: (() -> Unit)? = null,
+    onCheckForUpdates: (() -> Unit)? = null,
+    onToggleAutoCheckUpdates: ((Boolean) -> Unit)? = null,
+    onStartDownload: ((com.whisk.data.model.GitHubReleaseInfo) -> Unit)? = null,
+    onCancelDownload: (() -> Unit)? = null,
+    onSkipVersion: ((String) -> Unit)? = null,
+    onDismissUpdate: (() -> Unit)? = null,
+    onOpenPermissionSettings: (() -> Unit)? = null,
+    onLaunchInstaller: ((java.io.File) -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
@@ -416,8 +424,154 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // Section 5: App Updates & Self-Installer
+            if (matchesQuery("App Updates", "Updates", "Version", "GitHub", "Installer", "Download")) {
+                Text(
+                    text = "App Updates",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                )
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(16.dp)),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Whisk Version",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Installed: v${state.currentVersion}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            Button(
+                                onClick = { onCheckForUpdates?.invoke() },
+                                enabled = state.updateStatus !is com.whisk.data.update.UpdateStatus.Checking && state.updateStatus !is com.whisk.data.update.UpdateStatus.Downloading,
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                if (state.updateStatus is com.whisk.data.update.UpdateStatus.Checking) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Checking...")
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Check for updates")
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Auto-check for updates",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Check GitHub releases automatically on app launch",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            Switch(
+                                checked = state.autoCheckUpdates,
+                                onCheckedChange = { onToggleAutoCheckUpdates?.invoke(it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
+                                ),
+                            )
+                        }
+
+                        // Inline Status feedback
+                        when (val status = state.updateStatus) {
+                            is com.whisk.data.update.UpdateStatus.UpToDate -> {
+                                Text(
+                                    text = "✓ Whisk is up to date",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            is com.whisk.data.update.UpdateStatus.UpdateAvailable -> {
+                                Text(
+                                    text = "★ Update available: ${status.releaseInfo.tagName} (${com.whisk.ui.components.formatBytes(status.releaseInfo.apkSize)})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            is com.whisk.data.update.UpdateStatus.Downloading -> {
+                                Text(
+                                    text = "Downloading update... ${(status.progress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            is com.whisk.data.update.UpdateStatus.Error -> {
+                                Text(
+                                    text = "✕ ${status.message}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            else -> {}
+                        }
+                    }
+                }
+            }
         }
     }
+
+    // Global App Update Dialog
+    com.whisk.ui.components.AppUpdateDialog(
+        status = state.updateStatus,
+        onStartDownload = { info -> onStartDownload?.invoke(info) },
+        onCancelDownload = { onCancelDownload?.invoke() },
+        onSkipVersion = { tag -> onSkipVersion?.invoke(tag) },
+        onDismiss = { onDismissUpdate?.invoke() },
+        onOpenPermissionSettings = { onOpenPermissionSettings?.invoke() },
+        onLaunchInstaller = { file -> onLaunchInstaller?.invoke(file) },
+    )
 
     // Modal Sub-Category Settings Detail Sheets
     if (activeSubCategory != SettingsSubCategory.NONE) {

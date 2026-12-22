@@ -43,6 +43,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import com.whisk.ai.LocalGemmaManager
 import com.whisk.ai.RemoteAiManager
 import com.whisk.data.local.PreferencesManager
@@ -319,6 +320,18 @@ class MainActivity : FragmentActivity() {
             } catch (_: Exception) {}
         }
 
+        // Silent background update check once per 24 hours
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val autoCheck = app.preferencesManager.autoCheckUpdates.first()
+                val lastCheck = app.preferencesManager.lastUpdateCheckTime.first()
+                val now = System.currentTimeMillis()
+                if (autoCheck && (now - lastCheck > 24 * 60 * 60 * 1000L || lastCheck == 0L)) {
+                    app.appUpdateManager.checkForUpdates(isManualCheck = false)
+                }
+            } catch (_: Exception) {}
+        }
+
         handleIntent(intent)
 
         setContent {
@@ -343,6 +356,7 @@ class MainActivity : FragmentActivity() {
                     remoteAiManager = remoteAiManager,
                     preferencesManager = preferencesManager,
                     multiVaultManager = multiVaultManager,
+                    appUpdateManager = app.appUpdateManager,
                     documentIndexer = documentIndexer,
                     hybridSearchEngine = hybridSearchEngine,
                     indexingRepository = indexingRepository,
@@ -387,6 +401,11 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        (application as? WhiskApplication)?.appUpdateManager?.onResumeCheckPermission()
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -466,6 +485,7 @@ fun WhiskApp(
     remoteAiManager: RemoteAiManager,
     preferencesManager: PreferencesManager,
     multiVaultManager: EnhancedMultiVaultManager,
+    appUpdateManager: com.whisk.data.update.AppUpdateManager,
     documentIndexer: DocumentIndexer,
     hybridSearchEngine: HybridSearchEngine,
     indexingRepository: IndexingRepository,
@@ -486,6 +506,18 @@ fun WhiskApp(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val allNotes by notesRepository.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    val globalUpdateStatus by appUpdateManager.updateStatus.collectAsStateWithLifecycle()
+
+    com.whisk.ui.components.AppUpdateDialog(
+        status = globalUpdateStatus,
+        onStartDownload = { info -> appUpdateManager.startDownload(scope, info) },
+        onCancelDownload = { appUpdateManager.cancelDownload() },
+        onSkipVersion = { tag -> appUpdateManager.skipVersion(scope, tag) },
+        onDismiss = { appUpdateManager.dismissUpdate() },
+        onOpenPermissionSettings = { appUpdateManager.openUnknownAppsSettings() },
+        onLaunchInstaller = { file -> appUpdateManager.launchInstaller(file) },
+    )
 
     // Observe incoming intent Uris, text, or route navigation from external apps or widgets
     val pendingUri by (context as? MainActivity)?.pendingIntentUri?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
@@ -956,8 +988,17 @@ fun WhiskApp(
 
             // 9. Settings Destination
             composable("settings") {
+                val app = context.applicationContext as WhiskApplication
                 val viewModel: SettingsViewModel = viewModel(
-                    factory = viewModelFactory { SettingsViewModel(preferencesManager, exportImportRepository, documentIndexer, embeddingModelManager) },
+                    factory = viewModelFactory {
+                        SettingsViewModel(
+                            preferencesManager,
+                            exportImportRepository,
+                            documentIndexer,
+                            embeddingModelManager,
+                            app.appUpdateManager,
+                        )
+                    },
                 )
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -994,6 +1035,14 @@ fun WhiskApp(
                             }
                         }
                     },
+                    onCheckForUpdates = { viewModel.checkForUpdates() },
+                    onToggleAutoCheckUpdates = { enabled -> viewModel.setAutoCheckUpdates(enabled) },
+                    onStartDownload = { info -> viewModel.startDownload(info) },
+                    onCancelDownload = { viewModel.cancelDownload() },
+                    onSkipVersion = { tag -> viewModel.skipVersion(tag) },
+                    onDismissUpdate = { viewModel.dismissUpdate() },
+                    onOpenPermissionSettings = { viewModel.openUnknownAppsSettings() },
+                    onLaunchInstaller = { file -> viewModel.launchInstaller(file) },
                 )
             }
 

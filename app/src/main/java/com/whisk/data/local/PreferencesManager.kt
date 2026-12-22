@@ -42,6 +42,10 @@ open class PreferencesManager(private val context: Context) {
         val KEY_TRUSTED_SERVERS = stringPreferencesKey("trusted_servers")
         val KEY_TRUSTED_TOOLS = stringPreferencesKey("trusted_tools")
 
+        val KEY_AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val KEY_SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
+        val KEY_LAST_UPDATE_CHECK_TIME = androidx.datastore.preferences.core.longPreferencesKey("last_update_check_time")
+
         private const val SECRET_AI_API_KEY = "secret_ai_api_key"
         private const val SECRET_HF_API_TOKEN = "secret_hf_api_token"
         private const val SECRET_GITHUB_TOKEN = "secret_github_token"
@@ -206,6 +210,42 @@ open class PreferencesManager(private val context: Context) {
     suspend fun saveActiveVaultId(vaultId: String) {
         context.dataStore.edit { prefs ->
             prefs[KEY_ACTIVE_VAULT_ID] = vaultId
+        }
+    }
+
+    val autoCheckUpdates: Flow<Boolean> by lazy {
+        context.dataStore.data.map { prefs ->
+            prefs[KEY_AUTO_CHECK_UPDATES] ?: true
+        }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_CHECK_UPDATES] = enabled
+        }
+    }
+
+    val skippedUpdateVersion: Flow<String?> by lazy {
+        context.dataStore.data.map { prefs ->
+            prefs[KEY_SKIPPED_UPDATE_VERSION]
+        }
+    }
+
+    suspend fun setSkippedUpdateVersion(version: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SKIPPED_UPDATE_VERSION] = version
+        }
+    }
+
+    val lastUpdateCheckTime: Flow<Long> by lazy {
+        context.dataStore.data.map { prefs ->
+            prefs[KEY_LAST_UPDATE_CHECK_TIME] ?: 0L
+        }
+    }
+
+    suspend fun setLastUpdateCheckTime(timestamp: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAST_UPDATE_CHECK_TIME] = timestamp
         }
     }
 }

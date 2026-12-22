@@ -44,6 +44,9 @@ class WhiskApplication : Application() {
     lateinit var taskSchedulerManager: TaskSchedulerManager
         private set
 
+    lateinit var appUpdateManager: com.whisk.data.update.AppUpdateManager
+        private set
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -68,6 +71,7 @@ class WhiskApplication : Application() {
             taskSchedulerManager,
             multiVaultManager,
         )
+        appUpdateManager = com.whisk.data.update.AppUpdateManager(this, preferencesManager)
     }
 
     companion object {

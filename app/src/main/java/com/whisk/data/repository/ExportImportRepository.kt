@@ -382,7 +382,6 @@ class ExportImportRepository(
         val currentDimensions = activeProvider?.dimensions ?: 384
 
         val notes = database.noteDao().getAllNotesDirectByVaultId(activeVaultId)
-            .filter { !it.isLocked && !it.tags.split(",").any { tag -> tag.trim().equals("locked", true) || tag.trim().equals("secret", true) } }
             .map {
             NoteDto(
                 id = it.id,
@@ -640,6 +639,13 @@ class ExportImportRepository(
 
             var importedCount = 0
 
+            if (mode == RestoreMode.REPLACE) {
+                val existingLockedCount = database.noteDao().getAllNotesDirectByVaultId(targetVaultId).count { it.isLocked }
+                if (existingLockedCount > 0) {
+                    throw IllegalStateException("Cannot execute REPLACE restore: target vault contains $existingLockedCount locked note(s). Unlock or export locked notes first to prevent permanent data loss.")
+                }
+            }
+
             database.withTransaction {
                 if (mode == RestoreMode.REPLACE) {
                     // Replace only the selected vault. Global table clearing would destroy
@@ -682,33 +688,42 @@ class ExportImportRepository(
                     folderDao.insertFolder(FolderEntity(f.id, f.name, f.parentId, targetVaultId))
                 }
                 backupData.notes.forEach { n ->
-                    noteDao.insertNote(
-                        NoteEntity(
-                            id = n.id,
-                            title = n.title,
-                            body = n.body,
-                            createdAt = n.createdAt,
-                            updatedAt = n.updatedAt,
-                            folder = n.folder,
-                            tags = n.tags,
-                            isFavorite = n.isFavorite,
-                            isArchived = n.isArchived,
-                            sourceMetadata = n.sourceMetadata,
-                            repoRef = n.repoRef,
-                            aliases = n.aliases,
-                            status = n.status,
-                            typeId = n.typeId,
-                            description = n.description,
-                            icon = n.icon,
-                            coverImage = n.coverImage,
-                            isPinned = n.isPinned,
-                            deletedAt = n.deletedAt,
-                            accentColor = n.accentColor,
-                            isLocked = n.isLocked,
-                            vaultId = targetVaultId,
-                        ),
+                    val existing = noteDao.getNoteById(n.id)
+                    val noteEntityToInsert = NoteEntity(
+                        id = if (existing != null && existing.vaultId != targetVaultId) java.util.UUID.randomUUID().toString() else n.id,
+                        title = n.title,
+                        body = n.body,
+                        createdAt = n.createdAt,
+                        updatedAt = n.updatedAt,
+                        folder = n.folder,
+                        tags = n.tags,
+                        isFavorite = n.isFavorite,
+                        isArchived = n.isArchived,
+                        sourceMetadata = n.sourceMetadata,
+                        repoRef = n.repoRef,
+                        aliases = n.aliases,
+                        status = n.status,
+                        typeId = n.typeId,
+                        description = n.description,
+                        icon = n.icon,
+                        coverImage = n.coverImage,
+                        isPinned = n.isPinned,
+                        deletedAt = n.deletedAt,
+                        accentColor = n.accentColor,
+                        isLocked = n.isLocked,
+                        vaultId = targetVaultId,
                     )
-                    importedCount++
+
+                    if (mode == RestoreMode.REPLACE || existing == null || existing.vaultId != targetVaultId) {
+                        noteDao.insertNote(noteEntityToInsert)
+                        importedCount++
+                    } else {
+                        // MERGE mode: compare updatedAt (newer wins, F-04)
+                        if (n.updatedAt > existing.updatedAt) {
+                            noteDao.insertNote(noteEntityToInsert)
+                            importedCount++
+                        }
+                    }
                 }
                 backupData.objectRelationships.forEach { rel ->
                     relationshipDao.insertRelationship(ObjectRelationshipEntity(rel.id, rel.sourceObjectId, rel.targetObjectId, rel.relationshipType, rel.createdAt))

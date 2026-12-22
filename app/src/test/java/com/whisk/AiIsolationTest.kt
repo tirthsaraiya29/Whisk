@@ -39,6 +39,8 @@ class FakeLocalGemmaManager(context: Context = TestContext()) : LocalGemmaManage
     var lastResetSessionId: String? = null
     val generationCalls = mutableListOf<GenerationCall>()
     var streamDelayMs: Long = 0L
+    var blockGeneration = false
+    var generationDeferred: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     data class GenerationCall(
         val prompt: String,
@@ -60,12 +62,15 @@ class FakeLocalGemmaManager(context: Context = TestContext()) : LocalGemmaManage
         contextText: String,
         config: AiConfig,
         sessionId: String?,
-    ): Flow<String> = flow {
+    ): Flow<com.whisk.ai.StreamEvent> = flow {
         generationCalls.add(GenerationCall(prompt, contextText, sessionId))
+        if (blockGeneration) {
+            generationDeferred?.await()
+        }
         if (streamDelayMs > 0) {
             delay(streamDelayMs.milliseconds)
         }
-        emit("Response for: $prompt")
+        emit(com.whisk.ai.StreamEvent.Chunk("Response for: $prompt"))
     }
 }
 
@@ -86,57 +91,50 @@ class FakePreferencesManager(context: Context = TestContext()) : PreferencesMana
 }
 
 class FakeChatDao : ChatDao {
-    private val _sessions = MutableStateFlow<Map<String, ChatSessionEntity>>(emptyMap())
+    private val _sessions = MutableStateFlow<List<ChatSessionEntity>>(emptyList())
     private val _messages = MutableStateFlow<List<ChatMessageEntity>>(emptyList())
 
     override fun getAllSessions(): Flow<List<ChatSessionEntity>> {
-        return _sessions.map { map -> map.values.sortedByDescending { it.timestamp } }
+        return _sessions.map { list -> list.sortedByDescending { it.timestamp } }
     }
 
-    override suspend fun getSessionById(id: String): ChatSessionEntity? {
-        return _sessions.value[id]
-    }
+    override suspend fun getSessionById(id: String): ChatSessionEntity? = _sessions.value.find { it.id == id }
 
     override suspend fun insertSession(session: ChatSessionEntity) {
-        _sessions.value += (session.id to session)
+        _sessions.value = _sessions.value.filterNot { it.id == session.id } + session
     }
 
     override suspend fun deleteSessionById(id: String): Int {
-        val existed = _sessions.value.containsKey(id)
-        _sessions.value -= id
-        return if (existed) 1 else 0
+        val count = _sessions.value.count { it.id == id }
+        _sessions.value = _sessions.value.filterNot { it.id == id }
+        _messages.value = _messages.value.filterNot { it.sessionId == id }
+        return count
     }
 
     override suspend fun deleteAllSessions(): Int {
         val count = _sessions.value.size
-        _sessions.value = emptyMap()
+        _sessions.value = emptyList()
         _messages.value = emptyList()
         return count
     }
 
     override fun getMessagesForSession(sessionId: String): Flow<List<ChatMessageEntity>> {
-        return _messages.map { list -> list.filter { it.sessionId == sessionId }.sortedBy { it.timestamp } }
+        return _messages.map { msgs -> msgs.filter { it.sessionId == sessionId } }
     }
 
-    override suspend fun getMessagesForSessionPaginated(
-        sessionId: String,
-        limit: Int,
-        offset: Int,
-    ): List<ChatMessageEntity> {
-        return _messages.value.filter { it.sessionId == sessionId }.sortedBy { it.timestamp }.drop(offset).take(limit)
+    override suspend fun getMessagesForSessionPaginated(sessionId: String, limit: Int, offset: Int): List<ChatMessageEntity> {
+        return _messages.value.filter { it.sessionId == sessionId }.drop(offset).take(limit)
     }
 
-    override suspend fun getAllMessagesDirect(): List<ChatMessageEntity> {
-        return _messages.value
-    }
+    override suspend fun getAllMessagesDirect(): List<ChatMessageEntity> = _messages.value
 
     override suspend fun insertMessage(message: ChatMessageEntity) {
-        _messages.value = _messages.value.filter { it.id != message.id } + message
+        _messages.value = _messages.value.filterNot { it.id == message.id } + message
     }
 
     override suspend fun insertMessages(messages: List<ChatMessageEntity>) {
         val newIds = messages.map { it.id }.toSet()
-        _messages.value = _messages.value.filter { it.id !in newIds } + messages
+        _messages.value = _messages.value.filterNot { it.id in newIds } + messages
     }
 
     override suspend fun sanitizeInterruptedMessages(): Int {
@@ -145,9 +143,7 @@ class FakeChatDao : ChatDao {
             if (msg.status == "GENERATING") {
                 count++
                 msg.copy(status = "INTERRUPTED")
-            } else {
-                msg
-            }
+            } else msg
         }
         return count
     }
@@ -158,17 +154,28 @@ class FakeChatDao : ChatDao {
             if (msg.id == messageId) {
                 count++
                 msg.copy(content = content, status = status)
-            } else {
-                msg
-            }
+            } else msg
         }
         return count
     }
 
     override suspend fun deleteMessagesForSession(sessionId: String): Int {
         val count = _messages.value.count { it.sessionId == sessionId }
-        _messages.value = _messages.value.filter { it.sessionId != sessionId }
+        _messages.value = _messages.value.filterNot { it.sessionId == sessionId }
         return count
+    }
+
+    override suspend fun saveSessionWithMessages(session: ChatSessionEntity, messages: List<ChatMessageEntity>) {
+        insertSession(session)
+        insertMessages(messages)
+    }
+
+    override suspend fun saveMessageWithSessionCheck(session: ChatSessionEntity, message: ChatMessageEntity) {
+        val existing = getSessionById(session.id)
+        if (existing == null) {
+            insertSession(session)
+        }
+        insertMessage(message)
     }
 }
 
@@ -212,6 +219,7 @@ class AiIsolationTest {
         assertTrue(fakeLocalGemmaManager.resetCount > resetCountBefore)
 
         // 3. Send prompt in Session 2
+        Thread.sleep(20)
         viewModel.sendMessage("What is the top secret API key?")
         advanceUntilIdle()
 
@@ -267,7 +275,9 @@ class AiIsolationTest {
     @Test
     fun testConcurrentGenerationsAreBlocked() = runTest {
         val fakeLocalGemmaManager = FakeLocalGemmaManager()
-        fakeLocalGemmaManager.streamDelayMs = 500L // Delay stream to keep generation active
+        val deferred = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeLocalGemmaManager.blockGeneration = true
+        fakeLocalGemmaManager.generationDeferred = deferred
 
         val fakeRemoteAiManager = RemoteAiManager()
         val fakePreferencesManager = FakePreferencesManager()
@@ -279,14 +289,17 @@ class AiIsolationTest {
         }
         advanceUntilIdle()
 
-        // Send first prompt (starts generation and delays 500ms)
+        // Send first prompt (starts generation and blocks on deferred)
         viewModel.sendMessage("First generation prompt")
+        repeat(5) { testScheduler.runCurrent() }
         assertTrue(viewModel.uiState.value.isGenerating)
 
         // Attempt a second concurrent generation immediately while generation is active
         viewModel.sendMessage("Second concurrent prompt")
+        advanceUntilIdle()
 
-        // Finish stream delay
+        // Unblock generation
+        deferred.complete(Unit)
         advanceUntilIdle()
 
         // The second prompt should have been blocked and not added to messages

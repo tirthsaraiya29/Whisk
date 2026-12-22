@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -61,6 +62,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,6 +125,7 @@ fun NoteDetailScreen(
     var showInspectorSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
+    var showDeleteConfirmationDialog by remember { mutableStateOf(false) }
 
     val folderName = (note.folder ?: "Vault").ifBlank { "Vault" }
     val breadcrumbTitle = "$folderName / ${note.title.ifBlank { "Untitled" }}"
@@ -271,17 +274,40 @@ fun NoteDetailScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Delete Note") },
+                                text = { Text("Move to Trash") },
                                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = {
                                     showMoreMenu = false
-                                    onDeleteNote()
+                                    showDeleteConfirmationDialog = true
                                 },
                             )
                         }
                     }
                 },
             )
+
+            if (showDeleteConfirmationDialog) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteConfirmationDialog = false },
+                    title = { Text("Move note to Trash?") },
+                    text = { Text("This note will be moved to Trash. You can restore it from Trash anytime.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteConfirmationDialog = false
+                                onDeleteNote()
+                            },
+                        ) {
+                            Text("Move to Trash", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteConfirmationDialog = false }) {
+                            Text("Cancel")
+                        }
+                    },
+                )
+            }
         },
     ) { paddingValues ->
         if (state.isBiometricLocked && !state.isUnlocked) {

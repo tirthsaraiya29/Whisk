@@ -11,7 +11,6 @@ import androidx.core.app.NotificationCompat
 import com.whisk.MainActivity
 import com.whisk.R
 import com.whisk.data.local.WhiskDatabase
-import com.whisk.data.repository.NotesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,15 +27,20 @@ class TaskAlarmReceiver : BroadcastReceiver() {
         if (action == ACTION_COMPLETE_TASK) {
             CoroutineScope(Dispatchers.IO).launch {
                 val db = WhiskDatabase.getDatabase(context)
-                val prefsManager = com.whisk.data.local.PreferencesManager(context)
-                val multiVaultManager = com.whisk.vault.EnhancedMultiVaultManager(prefsManager)
-                val repo = NotesRepository(
-                    noteDao = db.noteDao(),
-                    folderDao = db.folderDao(),
-                    taskDao = db.taskDao(),
-                    multiVaultManager = multiVaultManager
-                )
-                repo.toggleTaskStatus(taskId, targetStatus = true)
+                val task = db.taskDao().getTaskById(taskId)
+                if (task != null) {
+                    val note = db.noteDao().getNoteById(task.noteId)
+                    if (note != null && !note.isLocked) {
+                        val lines = note.body.lines().toMutableList()
+                        if (task.lineNumber in 1..lines.size) {
+                            val lineIdx = task.lineNumber - 1
+                            val updatedLine = lines[lineIdx].replace(Regex("^\\s*-\\s*\\[([ xX])\\]"), "- [x]")
+                            lines[lineIdx] = updatedLine
+                            db.noteDao().insertNote(note.copy(body = lines.joinToString("\n"), updatedAt = System.currentTimeMillis()))
+                        }
+                    }
+                    db.taskDao().updateTaskStatus(taskId, true)
+                }
                 // Dismiss notification
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 notificationManager.cancel(taskId.hashCode())
@@ -117,5 +121,6 @@ class TaskAlarmReceiver : BroadcastReceiver() {
         const val EXTRA_TASK_TITLE = "extra_task_title"
         const val EXTRA_NOTE_TITLE = "extra_note_title"
         const val EXTRA_PRIORITY = "extra_priority"
+        const val EXTRA_VAULT_ID = "extra_vault_id"
     }
 }

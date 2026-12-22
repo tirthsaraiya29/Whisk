@@ -18,13 +18,13 @@ import androidx.compose.ui.unit.sp
 object MarkdownParser {
 
     private val inlineRegex = Regex(
-        "(\\[\\[(?<wikilink>.*?)]])|" +
+        "(`(?<codeText>.*?)`)|" +
+        "(\\[\\[(?<wikilink>[^]\n]+?)]])|" +
         "(\\[(?<linktext>.*?)]\\((?<linkurl>.*?)\\))|" +
         "(\\*\\*(?<bold1>.*?)\\*\\*)|" +
         "(__(?<bold2>.*?)__)|" +
         "(\\*(?<italic1>.*?)\\*)|" +
-        "(_(?<italic2>.*?)_)|" +
-        "(`(?<codeText>.*?)`)|" +
+        "((?<=\\s|[^\\w]|^)_(?<italic2>[^\\s_]|[^_]+?)_(?=\\s|[^\\w]|$))|" +
         "(\\$(?<mathText>[^$\\n]+)\\$)|" +
         "(~~(?<strike>.*?)~~)",
     )
@@ -63,10 +63,25 @@ object MarkdownParser {
                 val strikeText = match.groups["strike"]?.value
 
                 when {
+                    codeText != null -> {
+                        val startPos = length
+                        append(" $codeText ")
+                        val endPos = length
+                        addStyle(
+                            style = SpanStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                background = codeBgColor,
+                                color = primaryColor,
+                            ),
+                            start = startPos,
+                            end = endPos,
+                        )
+                    }
                     wikiLink != null -> {
                         val cleanTitle = wikiLink.trim()
                         val linkStart = length
-                        append(" [[ $cleanTitle ]] ")
+                        append("[[$cleanTitle]]")
                         val linkEnd = length
 
                         addStyle(
@@ -122,21 +137,6 @@ object MarkdownParser {
                         val endPos = length
                         addStyle(
                             style = SpanStyle(fontStyle = FontStyle.Italic),
-                            start = startPos,
-                            end = endPos,
-                        )
-                    }
-                    codeText != null -> {
-                        val startPos = length
-                        append(" $codeText ")
-                        val endPos = length
-                        addStyle(
-                            style = SpanStyle(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                background = codeBgColor,
-                                color = primaryColor,
-                            ),
                             start = startPos,
                             end = endPos,
                         )

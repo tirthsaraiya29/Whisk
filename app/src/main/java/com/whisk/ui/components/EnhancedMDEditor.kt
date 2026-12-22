@@ -98,10 +98,23 @@ class EnhancedMarkdownVisualTransformation(
     private val linkColor: Color,
     private val listColor: Color,
 ) : VisualTransformation {
+
+    private var cachedInputText: String? = null
+    private var cachedTransformedText: TransformedText? = null
+
     override fun filter(text: AnnotatedString): TransformedText {
+        if (text.text == cachedInputText && cachedTransformedText != null) {
+            return cachedTransformedText!!
+        }
+
         val builder = AnnotatedString.Builder(text)
         val str = text.text
-        if (str.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        if (str.isEmpty()) {
+            val emptyResult = TransformedText(text, OffsetMapping.Identity)
+            cachedInputText = str
+            cachedTransformedText = emptyResult
+            return emptyResult
+        }
 
         val lines = str.lines()
         var inCode = false
@@ -157,7 +170,10 @@ class EnhancedMarkdownVisualTransformation(
             charOffset = lineEnd + 1
         }
 
-        return TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+        val result = TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
+        cachedInputText = str
+        cachedTransformedText = result
+        return result
     }
 }
 
@@ -188,6 +204,22 @@ fun EnhancedMarkdownEditor(
     }
 
     val haptic = LocalHapticFeedback.current
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+
+    val markdownVisualTransformation = remember(primaryColor, secondaryColor, tertiaryColor, onSurfaceColor) {
+        EnhancedMarkdownVisualTransformation(
+            primaryColor = primaryColor,
+            codeColor = secondaryColor,
+            keywordColor = tertiaryColor,
+            headerColor = primaryColor,
+            linkColor = primaryColor,
+            listColor = onSurfaceColor,
+        )
+    }
 
     val wordCount = remember(body) {
         if (body.isBlank()) 0 else body.trim().split(Regex("\\s+")).size
@@ -454,14 +486,7 @@ fun EnhancedMarkdownEditor(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                         ),
-                        visualTransformation = EnhancedMarkdownVisualTransformation(
-                            primaryColor = MaterialTheme.colorScheme.primary,
-                            codeColor = MaterialTheme.colorScheme.secondary,
-                            keywordColor = MaterialTheme.colorScheme.tertiary,
-                            headerColor = MaterialTheme.colorScheme.primary,
-                            linkColor = MaterialTheme.colorScheme.primary,
-                            listColor = MaterialTheme.colorScheme.onSurface,
-                        ),
+                        visualTransformation = markdownVisualTransformation,
                         placeholder = { Text("Start typing markdown or insert wikilinks with [[...", style = MaterialTheme.typography.bodyLarge) },
                     )
                 }

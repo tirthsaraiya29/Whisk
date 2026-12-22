@@ -114,6 +114,8 @@ fun SettingsScreen(
 
     // Draft AI Config state
     var apiKeyText by rememberSaveable(state.aiConfig) { mutableStateOf(state.aiConfig.apiKey) }
+    var customEndpointText by rememberSaveable(state.aiConfig) { mutableStateOf(state.aiConfig.customEndpoint) }
+    var selectedModelText by rememberSaveable(state.aiConfig) { mutableStateOf(state.aiConfig.selectedModel) }
     var githubTokenText by rememberSaveable(state.githubToken) { mutableStateOf(state.githubToken) }
     var selectedProvider by rememberSaveable(state.aiConfig) { mutableStateOf(state.aiConfig.providerType) }
     var hfModelUrlText by rememberSaveable(state.aiConfig) { mutableStateOf(state.aiConfig.hfModelUrl) }
@@ -523,7 +525,12 @@ fun SettingsScreen(
                                 ) {
                                     Text(provider.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                                     if (isSelected) {
-                                        Text("Active", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (state.aiConfig.providerType == provider) "Active" else "Selected",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
                                     }
                                 }
                             }
@@ -547,6 +554,30 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+
+                        Text("Model Name / ID", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = selectedModelText,
+                            onValueChange = { selectedModelText = it },
+                            placeholder = { Text("e.g. gpt-4o-mini, claude-3-5-haiku-20241022, gemini-2.0-flash") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (selectedProvider == AiProviderType.CUSTOM_HTTPS || selectedProvider == AiProviderType.OPENAI) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text("Custom Endpoint URL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = customEndpointText,
+                                onValueChange = { customEndpointText = it },
+                                placeholder = { Text("https://api.openai.com/v1/chat/completions") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(16.dp))
@@ -566,6 +597,8 @@ fun SettingsScreen(
                                     state.aiConfig.copy(
                                         providerType = selectedProvider,
                                         apiKey = apiKeyText,
+                                        customEndpoint = customEndpointText.trim(),
+                                        selectedModel = selectedModelText.trim(),
                                         hfModelUrl = hfModelUrlText,
                                         hfApiToken = hfTokenText,
                                         useGpuAccelerator = useGpu,

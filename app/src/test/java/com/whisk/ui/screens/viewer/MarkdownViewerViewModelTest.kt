@@ -8,8 +8,7 @@ import com.whisk.NoteDaoTestAdapter
 import com.whisk.TaskDaoTestAdapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -21,10 +20,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class MarkdownViewerViewModelTest {
 
-    private val testDispatcher = StandardTestDispatcher()
+    private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var noteDao: FakeNoteDaoForViewerTest
     private lateinit var notesRepository: NotesRepository
     private lateinit var exportImportRepository: ExportImportRepository
@@ -34,14 +35,16 @@ class MarkdownViewerViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         noteDao = FakeNoteDaoForViewerTest()
+        val folderDao = FakeFolderDaoForViewerTest()
+        val taskDao = FakeTaskDaoForViewerTest()
         notesRepository = NotesRepository(
             noteDao = noteDao,
-            folderDao = FakeFolderDaoForViewerTest(),
-            taskDao = FakeTaskDaoForViewerTest(),
+            folderDao = folderDao,
+            taskDao = taskDao,
         )
         exportImportRepository = ExportImportRepository(
             context = ContextWrapper(null),
-            database = FakeWhiskDatabaseForViewerTest(),
+            database = FakeWhiskDatabaseForViewerTest(noteDao, folderDao, taskDao),
             notesRepository = notesRepository,
         )
         viewModel = MarkdownViewerViewModel(exportImportRepository, notesRepository)
@@ -91,6 +94,11 @@ class MarkdownViewerViewModelTest {
         }
         testDispatcher.scheduler.advanceUntilIdle()
 
+        var count = 0
+        while (!viewModel.uiState.value.isImportedToVault && count++ < 50) {
+            Thread.sleep(20)
+        }
+
         val state = viewModel.uiState.value
         assertTrue(state.isImportedToVault)
         assertNotNull(state.importedNoteId)
@@ -113,12 +121,20 @@ private class FakeNoteDaoForViewerTest : NoteDaoTestAdapter() {
     override suspend fun getNoteById(id: String): com.whisk.data.local.NoteEntity? {
         return insertedNotes.find { it.id == id }
     }
+
+    override suspend fun getNoteByIdInVault(id: String, vaultId: String): com.whisk.data.local.NoteEntity? {
+        return insertedNotes.find { it.id == id }
+    }
 }
 
 private class FakeFolderDaoForViewerTest : FolderDaoTestAdapter()
 private class FakeTaskDaoForViewerTest : TaskDaoTestAdapter()
 
-private class FakeWhiskDatabaseForViewerTest : com.whisk.data.local.WhiskDatabase() {
+private class FakeWhiskDatabaseForViewerTest(
+    private val noteDaoInstance: com.whisk.data.local.NoteDao = FakeNoteDaoForViewerTest(),
+    private val folderDaoInstance: com.whisk.data.local.FolderDao = FakeFolderDaoForViewerTest(),
+    private val taskDaoInstance: com.whisk.data.local.TaskDao = FakeTaskDaoForViewerTest(),
+) : com.whisk.data.local.WhiskDatabase() {
     override fun createOpenHelper(config: androidx.room.DatabaseConfiguration): androidx.sqlite.db.SupportSQLiteOpenHelper {
         throw UnsupportedOperationException()
     }
@@ -126,7 +142,7 @@ private class FakeWhiskDatabaseForViewerTest : com.whisk.data.local.WhiskDatabas
         throw UnsupportedOperationException()
     }
     override fun clearAllTables() {}
-    override fun noteDao(): com.whisk.data.local.NoteDao = FakeNoteDaoForViewerTest()
+    override fun noteDao(): com.whisk.data.local.NoteDao = noteDaoInstance
     override fun propertyDao(): com.whisk.data.local.PropertyDao { throw UnsupportedOperationException() }
     override fun objectTypeDao(): com.whisk.data.local.ObjectTypeDao { throw UnsupportedOperationException() }
     override fun relationshipDao(): com.whisk.data.local.RelationshipDao { throw UnsupportedOperationException() }
@@ -135,8 +151,8 @@ private class FakeWhiskDatabaseForViewerTest : com.whisk.data.local.WhiskDatabas
     override fun databaseViewDao(): com.whisk.data.local.DatabaseViewDao { throw UnsupportedOperationException() }
     override fun dailyNoteDao(): com.whisk.data.local.DailyNoteDao { throw UnsupportedOperationException() }
     override fun activityEventDao(): com.whisk.data.local.ActivityEventDao { throw UnsupportedOperationException() }
-    override fun folderDao(): com.whisk.data.local.FolderDao { throw UnsupportedOperationException() }
-    override fun taskDao(): com.whisk.data.local.TaskDao { throw UnsupportedOperationException() }
+    override fun folderDao(): com.whisk.data.local.FolderDao = folderDaoInstance
+    override fun taskDao(): com.whisk.data.local.TaskDao = taskDaoInstance
     override fun documentChunkDao(): com.whisk.data.local.rag.DocumentChunkDao { throw UnsupportedOperationException() }
     override fun embeddingVectorDao(): com.whisk.data.local.rag.EmbeddingVectorDao { throw UnsupportedOperationException() }
     override fun indexingStateDao(): com.whisk.data.local.rag.IndexingStateDao { throw UnsupportedOperationException() }

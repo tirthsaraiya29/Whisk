@@ -101,7 +101,11 @@ class NotesRepository(
     }
 
     suspend fun duplicateNote(noteId: String): Note? {
-        val original = getNoteById(noteId) ?: return null
+        val original = getNoteById(noteId, revealLockedContent = false) ?: return null
+        if (original.isLocked) {
+            // Reject duplicating a locked note to prevent creating an empty duplicate (F-12)
+            return null
+        }
         val duplicate = original.copy(
             id = java.util.UUID.randomUUID().toString(),
             title = "${original.title} (Copy)",
@@ -122,7 +126,7 @@ class NotesRepository(
         return noteDao.getNoteByTitleInVault(title, vaultId)?.toDomain()
     }
 
-    suspend fun saveNote(note: Note) {
+    suspend fun saveNote(note: Note) = withContext(Dispatchers.IO) {
         val vaultId = requireCurrentVaultId()
         require(note.vaultId == null || note.vaultId == vaultId) {
             "Cannot write a note from another vault into the active vault"

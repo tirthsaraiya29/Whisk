@@ -207,14 +207,18 @@ class CanvasViewModel(
         debouncedSaveJob?.cancel()
         debouncedSaveJob = viewModelScope.launch {
             delay(300.milliseconds)
-            canvasRepository.saveCanvas(canvas)
+            try {
+                canvasRepository.saveCanvas(canvas)
+            } catch (_: Exception) {}
         }
     }
 
     private fun saveCanvasImmediately(canvas: SpatialCanvas) {
         debouncedSaveJob?.cancel()
         viewModelScope.launch {
-            canvasRepository.saveCanvas(canvas)
+            try {
+                canvasRepository.saveCanvas(canvas)
+            } catch (_: Exception) {}
         }
     }
 

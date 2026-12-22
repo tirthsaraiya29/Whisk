@@ -311,6 +311,7 @@ class AiViewModel(
     fun sendMessage(userText: String) {
         if (userText.isBlank()) return
         if (_isGenerating.value) return
+        _isGenerating.value = true
 
         var isNewSession = false
         if (_messages.value.isEmpty() || _activeSessionId.value == null) {
@@ -406,12 +407,12 @@ class AiViewModel(
                 append(ragContextText)
             }
 
-            val streamFlow: Flow<String> = if (config.providerType == AiProviderType.LOCAL_GEMMA) {
+            val streamFlow: Flow<com.whisk.ai.StreamEvent> = if (config.providerType == AiProviderType.LOCAL_GEMMA) {
                 val isLoaded = localGemmaManager.initializeEngine(config)
                 if (isLoaded) {
                     localGemmaManager.generateStream(userText, historyContext, config, currentSessionId)
                 } else {
-                    kotlinx.coroutines.flow.flowOf("Error initializing LiteRT-LM engine. Verify model file in Settings or select a Cloud Provider.")
+                    kotlinx.coroutines.flow.flowOf(com.whisk.ai.StreamEvent.Error("Error initializing LiteRT-LM engine. Verify model file in Settings or select a Cloud Provider."))
                 }
             } else {
                 remoteAiManager.generateStream(userText, historyContext, config)
@@ -422,22 +423,36 @@ class AiViewModel(
             var finalStatus = MessageStatus.COMPLETED
 
             try {
-                streamFlow.collect { chunk ->
+                streamFlow.collect { event ->
                     if (activeGenerationId != generationId) {
                         return@collect
                     }
-                    contentBuilder.append(chunk)
-                    val now = System.currentTimeMillis()
-                    if ((now - lastUpdateMs) > 250L) {
-                        lastUpdateMs = now
-                        val currentText = contentBuilder.toString()
-                        if (_activeSessionId.value == currentSessionId) {
-                            _messages.value = _messages.value.map { msg ->
-                                if (msg.id == assistantMsgId) msg.copy(content = currentText, status = MessageStatus.GENERATING) else msg
+                    when (event) {
+                        is com.whisk.ai.StreamEvent.Chunk -> {
+                            contentBuilder.append(event.text)
+                            val now = System.currentTimeMillis()
+                            if ((now - lastUpdateMs) > 250L) {
+                                lastUpdateMs = now
+                                val currentText = contentBuilder.toString()
+                                if (_activeSessionId.value == currentSessionId) {
+                                    _messages.value = _messages.value.map { msg ->
+                                        if (msg.id == assistantMsgId) msg.copy(content = currentText, status = MessageStatus.GENERATING) else msg
+                                    }
+                                }
+                                // Incremental durable persistence
+                                chatRepository.updateMessageContentAndStatus(assistantMsgId, currentText, MessageStatus.GENERATING.name)
                             }
                         }
-                        // Incremental durable persistence
-                        chatRepository.updateMessageContentAndStatus(assistantMsgId, currentText, MessageStatus.GENERATING.name)
+                        is com.whisk.ai.StreamEvent.Error -> {
+                            finalStatus = MessageStatus.FAILED
+                            contentBuilder.clear().append(event.message)
+                            if (_activeSessionId.value == currentSessionId) {
+                                _messages.value = _messages.value.map { msg ->
+                                    if (msg.id == assistantMsgId) msg.copy(content = event.message, status = MessageStatus.FAILED) else msg
+                                }
+                            }
+                            chatRepository.updateMessageContentAndStatus(assistantMsgId, event.message, MessageStatus.FAILED.name)
+                        }
                     }
                 }
             } catch (e: Exception) {

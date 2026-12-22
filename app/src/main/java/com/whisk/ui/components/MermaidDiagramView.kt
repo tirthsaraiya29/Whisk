@@ -39,7 +39,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 /**
  * Native Jetpack Compose Mermaid Diagram Renderer.
  * Securely embeds Mermaid.js inside a sandboxed WebView with disabled file and content access,
- * loading script directly into isolation with brutalist 1px styling.
+ * strict security level, textContent injection, and proper WebView teardown on release.
  */
 @Composable
 fun MermaidDiagramView(
@@ -59,70 +59,7 @@ fun MermaidDiagramView(
     }
 
     val htmlContent = remember(code, themeName, mermaidJs) {
-        val rawCode = code.trim()
-
-        """
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-            <style>
-                * { box-sizing: border-box; }
-                body {
-                    margin: 0;
-                    padding: 12px;
-                    background-color: transparent;
-                    display: flex;
-                    justify-content: center;
-                    align-items: center;
-                    font-family: monospace;
-                }
-                .mermaid {
-                    width: 100%;
-                    display: flex;
-                    justify-content: center;
-                }
-                svg {
-                    max-width: 100% !important;
-                    height: auto !important;
-                }
-            </style>
-            <script>
-            $mermaidJs
-            try {
-                if (window.mermaid) {
-                    window.mermaid.initialize({
-                        startOnLoad: false,
-                        theme: '$themeName',
-                        securityLevel: 'loose',
-                        flowchart: { htmlLabels: true, curve: 'basis' }
-                    });
-                }
-            } catch (e) {
-                console.error("Mermaid initialize error", e);
-            }
-            </script>
-            <script>
-                document.addEventListener("DOMContentLoaded", function() {
-                    try {
-                        if (window.mermaid && typeof window.mermaid.run === 'function') {
-                            window.mermaid.run();
-                        } else if (window.mermaid && typeof window.mermaid.init === 'function') {
-                            window.mermaid.init(undefined, ".mermaid");
-                        }
-                    } catch (e) {
-                        console.error("Mermaid render error", e);
-                    }
-                });
-            </script>
-        </head>
-        <body>
-            <div class="mermaid">
-            $rawCode
-            </div>
-        </body>
-        </html>
-        """.trimIndent()
+        MermaidUtils.buildMermaidHtml(code, themeName, mermaidJs)
     }
 
     var showSource by remember { mutableStateOf(value = false) }
@@ -185,7 +122,7 @@ fun MermaidDiagramView(
 
                         @Suppress("DEPRECATION")
                         @android.annotation.SuppressLint("SetJavaScriptEnabled")
-                        webSettings.javaScriptEnabled = true // lgtm[java/android/websettings-javascript-enabled] Offline Mermaid.js diagram rendering in sandboxed WebView
+                        webSettings.javaScriptEnabled = true
                         webSettings.allowContentAccess = false
                         webSettings.allowFileAccess = false
                         @Suppress("DEPRECATION")
@@ -209,7 +146,14 @@ fun MermaidDiagramView(
                         webView
                     },
                     update = { webView ->
-                        webView.loadDataWithBaseURL("about:blank", htmlContent, "text/html", "UTF-8", null)
+                        if (webView.tag != htmlContent) {
+                            webView.tag = htmlContent
+                            webView.loadDataWithBaseURL("about:blank", htmlContent, "text/html", "UTF-8", null)
+                        }
+                    },
+                    onRelease = { webView ->
+                        webView.stopLoading()
+                        webView.destroy()
                     },
                     modifier = Modifier.fillMaxSize(),
                 )

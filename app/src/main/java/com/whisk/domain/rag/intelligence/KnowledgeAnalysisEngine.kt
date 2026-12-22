@@ -2,7 +2,6 @@ package com.whisk.domain.rag.intelligence
 
 import com.whisk.data.local.NoteDao
 import com.whisk.domain.model.Note
-import com.whisk.domain.rag.retrieval.RetrievedChunk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -12,17 +11,6 @@ data class KnowledgeGapSuggestion(
     val objectType: String,
     val gapType: String,
     val suggestionText: String,
-)
-
-data class KnowledgeContradictionSuggestion(
-    val topic: String,
-    val sourceAId: String,
-    val sourceATitle: String,
-    val excerptA: String,
-    val sourceBId: String,
-    val sourceBTitle: String,
-    val excerptB: String,
-    val explanation: String,
 )
 
 data class AutoLinkSuggestion(
@@ -76,46 +64,6 @@ class KnowledgeAnalysisEngine(
         }
 
         suggestions
-    }
-
-    suspend fun detectContradictions(chunks: List<RetrievedChunk>): List<KnowledgeContradictionSuggestion> = withContext(Dispatchers.Default) {
-        val contradictions = mutableListOf<KnowledgeContradictionSuggestion>()
-        if (chunks.size < 2) return@withContext contradictions
-
-        // Group chunks by topic/heading or compare pairs
-        for (i in chunks.indices) {
-            for (j in i + 1 until chunks.size) {
-                val cA = chunks[i]
-                val cB = chunks[j]
-                if (cA.sourceObjectId == cB.sourceObjectId) continue
-
-                // Check for status or numerical conflict pattern
-                val textA = cA.content.lowercase()
-                val textB = cB.content.lowercase()
-
-                if ((textA.contains("port") && textB.contains("port")) && textA != textB) {
-                    val portRegex = Regex("port\\s*[:=]?\\s*(\\d+)")
-                    val matchA = portRegex.find(textA)?.groupValues?.get(1)
-                    val matchB = portRegex.find(textB)?.groupValues?.get(1)
-                    if (matchA != null && matchB != null && matchA != matchB) {
-                        contradictions.add(
-                            KnowledgeContradictionSuggestion(
-                                topic = "Port Configuration Conflict",
-                                sourceAId = cA.sourceObjectId,
-                                sourceATitle = cA.sourceTitle,
-                                excerptA = cA.content.take(120),
-                                sourceBId = cB.sourceObjectId,
-                                sourceBTitle = cB.sourceTitle,
-                                excerptB = cB.content.take(120),
-                                explanation = "Found conflicting port declarations ($matchA in ${cA.sourceTitle} vs $matchB in ${cB.sourceTitle})",
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-
-        contradictions
     }
 
     suspend fun suggestAutoLinks(currentNote: Note): List<AutoLinkSuggestion> = withContext(Dispatchers.Default) {

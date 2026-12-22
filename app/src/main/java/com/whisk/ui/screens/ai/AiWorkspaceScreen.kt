@@ -515,6 +515,7 @@ fun AiWorkspaceScreen(
                     ) {
                         items(state.messages, key = { it.id }) { msg ->
                             val isUser = msg.role == AiRole.USER
+                            val isFailed = msg.status == com.whisk.domain.model.MessageStatus.FAILED
                             Box(
                                 modifier = Modifier.fillMaxWidth(),
                                 contentAlignment = if (isUser) Alignment.CenterEnd else Alignment.CenterStart
@@ -524,15 +525,23 @@ fun AiWorkspaceScreen(
                                         .fillMaxWidth(0.92f)
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(
-                                            if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                            when {
+                                                isUser -> MaterialTheme.colorScheme.primaryContainer
+                                                isFailed -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                            }
                                         )
                                         .padding(14.dp)
                                 ) {
                                     Text(
-                                        text = if (isUser) "You" else "Whisk AI",
+                                        text = when {
+                                            isUser -> "You"
+                                            isFailed -> "Whisk AI (Failed)"
+                                            else -> "Whisk AI"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     if (isUser) {
@@ -541,6 +550,25 @@ fun AiWorkspaceScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                    } else if (isFailed) {
+                                        Text(
+                                            text = msg.content.ifBlank { "An error occurred during generation." },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        val lastUserPrompt = state.messages.lastOrNull { it.role == com.whisk.domain.model.AiRole.USER }?.content ?: ""
+                                        if (lastUserPrompt.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = "Tap to retry prompt",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.clickable {
+                                                    handleSendPrompt(lastUserPrompt)
+                                                }
+                                            )
+                                        }
                                     } else {
                                         RenderMarkdownPreview(
                                             body = msg.content.ifBlank { "..." },

@@ -111,9 +111,16 @@ class DailyNotesViewModel(
                 var aiResponse = ""
                 val prompt = "Reflect on this day:\nCompleted ${state.tasksToday.count { it.isCompleted }} out of ${state.tasksToday.size} tasks.\nEvents: ${state.activityEvents.size}\nProvide a concise 3-bullet point reflection."
                 try {
-                    localGemmaManager.generateStream(prompt).collect { chunk ->
-                        aiResponse += chunk
-                        _uiState.value = _uiState.value.copy(aiSuggestion = aiResponse)
+                    localGemmaManager.generateStream(prompt).collect { event ->
+                        when (event) {
+                            is com.whisk.ai.StreamEvent.Chunk -> {
+                                aiResponse += event.text
+                                _uiState.value = _uiState.value.copy(aiSuggestion = aiResponse)
+                            }
+                            is com.whisk.ai.StreamEvent.Error -> {
+                                _uiState.value = _uiState.value.copy(aiSuggestion = fallbackReflection(state))
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     _uiState.value = _uiState.value.copy(aiSuggestion = fallbackReflection(state))

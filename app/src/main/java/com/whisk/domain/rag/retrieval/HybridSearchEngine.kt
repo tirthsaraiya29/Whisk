@@ -54,14 +54,17 @@ class HybridSearchEngine(
         val allowedNoteIds = vaultNotes.map { it.id }.toSet()
 
         // 1. Keyword search via FTS, constrained to the active vault.
-        val ftsNotes = try {
-            noteDao.searchNotesFtsByVaultId(cleanQuery, activeVaultId).first()
-                .filter { it.id in allowedNoteIds }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            ftsError = e
-            emptyList()
-        }
+        val sanitizedFtsQuery = com.whisk.data.repository.NotesRepository.sanitizeFtsQuery(cleanQuery)
+        val ftsNotes = if (sanitizedFtsQuery.isNotBlank()) {
+            try {
+                noteDao.searchNotesFtsByVaultId(sanitizedFtsQuery, activeVaultId).first()
+                    .filter { it.id in allowedNoteIds }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ftsError = e
+                emptyList()
+            }
+        } else emptyList()
 
         val ftsChunks = mutableListOf<RetrievedChunk>()
         ftsNotes.forEachIndexed { rankIdx, note ->

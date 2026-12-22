@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -30,7 +32,7 @@ class EnhancedMultiVaultManager(
     private val _activeVault = MutableStateFlow<EnhancedVaultWorkspace?>(null)
     val activeVault: StateFlow<EnhancedVaultWorkspace?> = _activeVault.asStateFlow()
     
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
     
     init {
@@ -306,5 +308,9 @@ class EnhancedMultiVaultManager(
             lastModified = vault.updatedAt,
             lastAccessed = vault.lastAccessed
         )
+    }
+
+    fun close() {
+        scope.cancel()
     }
 }

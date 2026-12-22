@@ -83,12 +83,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.security.crypto)
     implementation("androidx.biometric:biometric:1.2.0-alpha05")
-    implementation(libs.mediapipe.tasks.genai)
     implementation(libs.litertlm.android) {
         exclude(group = "org.jetbrains.kotlin")
     }

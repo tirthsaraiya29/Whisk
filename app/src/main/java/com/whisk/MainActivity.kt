@@ -1,7 +1,9 @@
 package com.whisk
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
@@ -199,11 +201,25 @@ class MainActivity : FragmentActivity() {
 
     val pendingIntentUri = MutableStateFlow<Uri?>(null)
     val pendingIntentText = MutableStateFlow<Pair<String, String>?>(null)
+    val pendingNavigationRoute = MutableStateFlow<String?>(null)
+
+    private val requestNotificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    private fun checkAndRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestNotificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        checkAndRequestNotificationPermission()
 
         // Initialize Application Dependencies
         database = WhiskDatabase.getDatabase(this)
@@ -417,17 +433,25 @@ class MainActivity : FragmentActivity() {
             }
             QuickCaptureWidget.ACTION_QUICK_CAPTURE -> {
                 lifecycleScope.launch {
-                    val newNote = Note(
-                        title = "Quick Note",
-                        body = "",
-                        createdAt = System.currentTimeMillis(),
-                    )
-                    notesRepository.saveNote(newNote)
-                    Toast.makeText(this@MainActivity, "Created new quick note", Toast.LENGTH_SHORT).show()
+                    try {
+                        val activeVault = multiVaultManager.activeVault.value?.id ?: "vault_personal"
+                        if (activeVault != "__vault_locked__") {
+                            val todayNote = dailyNotesRepository.getOrCreateDailyNote()
+                            val timestamp = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                            val newEntry = "\n\n### Quick Capture ($timestamp)\n- "
+                            val updatedNote = todayNote.copy(
+                                body = todayNote.body + newEntry,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                            notesRepository.saveNote(updatedNote)
+                            Toast.makeText(this@MainActivity, "Appended entry to today's daily note", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: Exception) {}
+                    pendingNavigationRoute.value = "daily_notes"
                 }
             }
             DailyNoteWidget.ACTION_OPEN_DAILY_NOTE -> {
-                Toast.makeText(this@MainActivity, "Opening daily log...", Toast.LENGTH_SHORT).show()
+                pendingNavigationRoute.value = "daily_notes"
             }
         }
     }
@@ -472,9 +496,20 @@ fun WhiskApp(
     val allNotes by notesRepository.allNotes.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    // Observe incoming intent Uris or text shared/opened from external apps
+    // Observe incoming intent Uris, text, or route navigation from external apps or widgets
     val pendingUri by (context as? MainActivity)?.pendingIntentUri?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
     val pendingText by (context as? MainActivity)?.pendingIntentText?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+    val pendingRoute by (context as? MainActivity)?.pendingNavigationRoute?.collectAsStateWithLifecycle() ?: remember { mutableStateOf(null) }
+
+    LaunchedEffect(pendingRoute) {
+        val route = pendingRoute
+        if (route != null) {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+            (context as? MainActivity)?.pendingNavigationRoute?.value = null
+        }
+    }
 
     LaunchedEffect(pendingUri, isFirstLaunch) {
         val uri = pendingUri
@@ -490,7 +525,8 @@ fun WhiskApp(
         val textPair = pendingText
         if (textPair != null) {
             val (title, body) = textPair
-            navController.navigate("markdown_viewer?title=${Uri.encode(title)}&content=${Uri.encode(body)}") {
+            com.whisk.ui.screens.markdown.SharedDocumentHolder.setPendingDocument(title, body)
+            navController.navigate("markdown_viewer") {
                 launchSingleTop = true
             }
             (context as? MainActivity)?.pendingIntentText?.value = null
@@ -683,7 +719,12 @@ fun WhiskApp(
                     onToggleBiometricLock = { viewModel.toggleBiometricLock() },
                     onUnlockNote = { viewModel.unlockNote() },
                     onExportMarkdown = {
-                        (context as? MainActivity)?.launchExportMarkdown(state.note?.title ?: "Note", state.note?.body ?: "")
+                        val note = state.note
+                        if (note != null && note.isLocked && !state.isUnlocked) {
+                            Toast.makeText(context, "Cannot export a locked note while locked", Toast.LENGTH_SHORT).show()
+                        } else {
+                            (context as? MainActivity)?.launchExportMarkdown(note?.title ?: "Note", note?.body ?: "")
+                        }
                     },
                     allNotes = allNotes,
                 )
@@ -691,16 +732,12 @@ fun WhiskApp(
 
             // Dedicated Markdown Viewer Destination
             composable(
-                route = "markdown_viewer?uri={uri}&title={title}&content={content}",
+                route = "markdown_viewer?uri={uri}",
                 arguments = listOf(
                     navArgument("uri") { type = NavType.StringType; nullable = true; defaultValue = null },
-                    navArgument("title") { type = NavType.StringType; nullable = true; defaultValue = null },
-                    navArgument("content") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { backStackEntry ->
                 val uriString = backStackEntry.arguments?.getString("uri")
-                val titleArg = backStackEntry.arguments?.getString("title") ?: "Markdown Document"
-                val contentArg = backStackEntry.arguments?.getString("content") ?: ""
 
                 val viewModel: MarkdownViewerViewModel = viewModel(
                     factory = viewModelFactory {
@@ -712,12 +749,15 @@ fun WhiskApp(
                 )
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-                LaunchedEffect(uriString, titleArg, contentArg) {
+                LaunchedEffect(uriString) {
                     if (!uriString.isNullOrBlank()) {
                         val uri = Uri.parse(uriString)
                         viewModel.loadFromUri(context, uri)
                     } else {
-                        viewModel.loadFromRawContent(titleArg, contentArg)
+                        val pendingDoc = com.whisk.ui.screens.markdown.SharedDocumentHolder.consumePendingDocument()
+                        val title = pendingDoc?.title ?: "Markdown Document"
+                        val content = pendingDoc?.content ?: ""
+                        viewModel.loadFromRawContent(title, content)
                     }
                 }
 
@@ -881,11 +921,14 @@ fun WhiskApp(
                         scope.launch {
                             val currentNote = state.contextPayload.activeNote
                             if (currentNote != null) {
-                                val cleanEdit = edit.lineSequence()
-                                    .filterNot { it.trim().startsWith("```") }
-                                    .joinToString("\n")
-                                    .trim()
-                                val updatedText = cleanEdit.ifBlank { edit }
+                                val trimmed = edit.trim()
+                                val cleanText = if (trimmed.startsWith("```") && trimmed.endsWith("```") && trimmed.length > 6) {
+                                    val firstLineEnd = trimmed.indexOf('\n')
+                                    if (firstLineEnd != -1) {
+                                        trimmed.substring(firstLineEnd + 1, trimmed.length - 3).trim()
+                                    } else trimmed
+                                } else trimmed
+                                val updatedText = cleanText.ifBlank { edit }
                                 val updated = currentNote.copy(body = currentNote.body + "\n\n" + updatedText)
                                 notesRepository.saveNote(updated)
                                 Toast.makeText(context, "Applied edit to '${currentNote.title}'", Toast.LENGTH_SHORT).show()
@@ -1105,7 +1148,8 @@ fun WhiskApp(
                     onVaultSelected = { vault ->
                         multiVaultManager.switchVault(vault.id)
                         navController.popBackStack()
-                    }
+                    },
+                    onBackClicked = { navController.popBackStack() }
                 )
             }
         }

@@ -61,7 +61,6 @@ class NoteDetailViewModel(
     private val objectTypeRepository: ObjectTypeRepository? = null,
     private val relationshipRepository: RelationshipRepository? = null,
     private val relatedKnowledgeRepository: RelatedKnowledgeRepository? = null,
-    private val gitVaultManager: com.whisk.git.GitVaultManager? = null,
     private val noteId: String,
 ) : ViewModel() {
 
@@ -233,7 +232,6 @@ class NoteDetailViewModel(
             try {
                 saveMutex.withLock {
                     notesRepository.saveNote(updated)
-                    gitVaultManager?.commitNoteChange(updated, "Autosave update")
                 }
                 val backlinks = notesRepository.getBacklinksForNote(updated.title, updated.id)
                 _uiState.update {
@@ -292,7 +290,7 @@ class NoteDetailViewModel(
         _uiState.update { it.copy(isDeleted = true) }
         viewModelScope.launch {
             saveMutex.withLock {
-                notesRepository.deleteNote(noteId)
+                notesRepository.softDeleteNote(noteId)
             }
         }
     }
@@ -307,18 +305,7 @@ class NoteDetailViewModel(
         }
     }
 
-    suspend fun getRevisionHistory(): List<com.whisk.git.NoteRevision> {
-        return gitVaultManager?.getRevisionHistory(noteId) ?: emptyList()
-    }
 
-    fun revertToRevision(commitId: String) {
-        viewModelScope.launch {
-            val reverted = gitVaultManager?.revertToCommit(noteId, commitId)
-            if (reverted != null) {
-                loadNote()
-            }
-        }
-    }
 
     fun unlockNote() {
         viewModelScope.launch {
@@ -370,11 +357,31 @@ class NoteDetailViewModel(
         }
     }
 
+    fun retrySave() {
+        val note = _uiState.value.note ?: return
+        if (_uiState.value.isDeleted) return
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch {
+            _uiState.update { it.copy(saveState = SaveState.SAVING) }
+            try {
+                saveMutex.withLock {
+                    notesRepository.saveNote(note)
+                }
+                val backlinks = notesRepository.getBacklinksForNote(note.title, note.id)
+                _uiState.update {
+                    it.copy(backlinks = backlinks, saveState = SaveState.SAVED)
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(saveState = SaveState.ERROR) }
+            }
+        }
+    }
+
     fun flushPendingSave() {
         autoSaveJob?.cancel()
         val note = _uiState.value.note ?: return
         if (_uiState.value.isDeleted) return
-        if (_uiState.value.saveState == SaveState.SAVING) {
+        if (_uiState.value.saveState == SaveState.SAVING || _uiState.value.saveState == SaveState.ERROR) {
             // Use independent IO scope + NonCancellable so back-navigation cannot abort the save
             CoroutineScope(Dispatchers.IO + NonCancellable).launch {
                 try {

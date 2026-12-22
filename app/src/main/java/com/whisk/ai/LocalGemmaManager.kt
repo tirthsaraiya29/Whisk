@@ -11,6 +11,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.whisk.domain.model.AiConfig
 import com.whisk.domain.model.LocalModelStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -26,15 +27,31 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.File
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+
+object ModelFileValidator {
+    val VALID_MODEL_FILENAMES = setOf(
+        "gemma-4-E2B-it-gpu.litertlm",
+        "gemma-4-E2B-it.litertlm",
+        "gemma-4-E2B-it-web.task",
+    )
+    const val MIN_MODEL_SIZE_BYTES = 50_000_000L
+
+    fun isValidModelFile(file: File?): Boolean {
+        if (file == null || !file.exists()) return false
+        return file.name in VALID_MODEL_FILENAMES && file.length() >= MIN_MODEL_SIZE_BYTES
+    }
+
+    fun findModelFileInDirectory(dir: File?): File? {
+        if (dir == null || !dir.exists() || !dir.isDirectory) return null
+        return dir.listFiles()?.firstOrNull { isValidModelFile(it) }
+    }
+}
 
 open class LocalGemmaManager(private val context: Context) : AutoCloseable {
 
     private val _modelStatus = MutableStateFlow(LocalModelStatus())
     val modelStatus: StateFlow<LocalModelStatus> = _modelStatus.asStateFlow()
-
-    private val executor = Executors.newSingleThreadExecutor()
 
     private var engine: Engine? = null
     private var conversation: Conversation? = null
@@ -46,20 +63,16 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
     fun getModelFile(): File {
         val extDir = context.getExternalFilesDir(null)
         val extFile = File(extDir, modelFileName)
-        if (extFile.exists() && (extFile.length() > 50_000_000L)) return extFile
+        if (ModelFileValidator.isValidModelFile(extFile)) return extFile
 
         val intFile = File(context.filesDir, modelFileName)
-        if (intFile.exists() && (intFile.length() > 50_000_000L)) return intFile
+        if (ModelFileValidator.isValidModelFile(intFile)) return intFile
 
-        val candidateInExt = extDir?.listFiles()?.firstOrNull {
-            (it.name.endsWith(".litertlm") || it.name.endsWith(".task") || it.name.endsWith(".bin") || it.name.endsWith(".tflite")) && (it.length() > 50_000_000L)
-        }
-        candidateInExt?.let { return it }
+        val candidateInExt = ModelFileValidator.findModelFileInDirectory(extDir)
+        if (candidateInExt != null) return candidateInExt
 
-        val candidateInInt = context.filesDir.listFiles()?.firstOrNull {
-            (it.name.endsWith(".litertlm") || it.name.endsWith(".task") || it.name.endsWith(".bin") || it.name.endsWith(".tflite")) && (it.length() > 50_000_000L)
-        }
-        candidateInInt?.let { return it }
+        val candidateInInt = ModelFileValidator.findModelFileInDirectory(context.filesDir)
+        if (candidateInInt != null) return candidateInInt
 
         return extFile
     }
@@ -83,7 +96,7 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
 
     open fun checkModelFile() {
         val file = getModelFile()
-        if (file.exists() && (file.length() > 50_000_000L)) {
+        if (ModelFileValidator.isValidModelFile(file)) {
             val sizeMb = file.length() / (1024 * 1024)
             _modelStatus.value = LocalModelStatus(
                 isDownloaded = true,
@@ -278,7 +291,7 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
     open suspend fun initializeEngine(config: AiConfig): Boolean = generationMutex.withLock {
         withContext(Dispatchers.IO) {
             val file = getModelFile()
-            if (!file.exists() || (file.length() < 50_000_000L)) {
+            if (!ModelFileValidator.isValidModelFile(file)) {
                 _modelStatus.value = _modelStatus.value.copy(
                     isLoaded = false,
                     statusText = "Model file missing or incomplete",
@@ -294,18 +307,42 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
                 engine = null
                 currentSessionId = null
 
-                val backend = if (config.useGpuAccelerator) Backend.GPU() else Backend.CPU()
-                val engineConfig = EngineConfig(
-                    modelPath = file.absolutePath,
-                    backend = backend,
-                    cacheDir = context.cacheDir.path,
-                )
+                var initializedEngine: Engine? = null
+                var usedGpu = false
 
-                val newEngine = Engine(engineConfig)
-                newEngine.initialize()
-                engine = newEngine
+                if (config.useGpuAccelerator) {
+                    try {
+                        val engineConfig = EngineConfig(
+                            modelPath = file.absolutePath,
+                            backend = Backend.GPU(),
+                            cacheDir = context.cacheDir.path,
+                        )
+                        val eng = Engine(engineConfig)
+                        eng.initialize()
+                        initializedEngine = eng
+                        usedGpu = true
+                    } catch (_: Throwable) {
+                        // Fallback to CPU if GPU initialization fails
+                        initializedEngine?.close()
+                        initializedEngine = null
+                    }
+                }
 
-                conversation = newEngine.createConversation(
+                if (initializedEngine == null) {
+                    val engineConfig = EngineConfig(
+                        modelPath = file.absolutePath,
+                        backend = Backend.CPU(),
+                        cacheDir = context.cacheDir.path,
+                    )
+                    val eng = Engine(engineConfig)
+                    eng.initialize()
+                    initializedEngine = eng
+                    usedGpu = false
+                }
+
+                engine = initializedEngine
+
+                conversation = initializedEngine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of("You are Whisk AI, a senior developer knowledge workspace assistant."),
                     ),
@@ -313,7 +350,7 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
 
                 _modelStatus.value = _modelStatus.value.copy(
                     isLoaded = true,
-                    statusText = "LiteRT-LM Gemma Engine active",
+                    statusText = if (usedGpu) "LiteRT-LM Gemma Engine active (GPU)" else "LiteRT-LM Gemma Engine active (CPU Fallback)",
                     loadError = null,
                 )
                 true
@@ -353,10 +390,10 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
         contextText: String = "",
         config: AiConfig = AiConfig(),
         sessionId: String? = null,
-    ): Flow<String> = callbackFlow {
+    ): Flow<StreamEvent> = callbackFlow {
         val acquired = generationMutex.tryLock()
         if (!acquired) {
-            trySend("Error: Another generation is currently in progress.")
+            trySend(StreamEvent.Error("Another generation is currently in progress."))
             close()
             return@callbackFlow
         }
@@ -382,7 +419,7 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
 
             val activeConv = conversation
             if (activeConv == null) {
-                trySend("Error: LiteRT-LM conversation engine is not initialized. Config provider: ${config.providerType}")
+                trySend(StreamEvent.Error("LiteRT-LM conversation engine is not initialized. Config provider: ${config.providerType}"))
                 close()
                 return@callbackFlow
             }
@@ -391,14 +428,18 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
 
             val asyncReply = activeConv.sendMessageAsync(fullText)
             asyncReply.collect { messageChunk ->
-                trySend(messageChunk.toString())
+                trySend(StreamEvent.Chunk(messageChunk.toString()))
             }
             close()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            trySend("Inference Exception: ${e.message}")
+            trySend(StreamEvent.Error("Inference Exception: ${e.message}"))
             close()
         } finally {
-            generationMutex.unlock()
+            if (generationMutex.isLocked) {
+                generationMutex.unlock()
+            }
         }
 
         awaitClose { }
@@ -440,6 +481,5 @@ open class LocalGemmaManager(private val context: Context) : AutoCloseable {
         conversation = null
         engine = null
         currentSessionId = null
-        executor.shutdown()
     }
 }

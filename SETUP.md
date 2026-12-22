@@ -48,11 +48,10 @@ Whisk maintains a suite of unit tests. Run them locally to ensure your changes h
 
 ## Local AI Inference Setup (LiteRT-LM)
 
-Whisk uses on-device LLMs via Google's MediaPipe Tasks GenAI and LiteRT-LM. 
-To fully test the on-device AI features:
-1. Download a compatible model (e.g., `Gemma 4 E2B .task` or `.bin` format) from the official LiteRT community or Hugging Face.
-2. Push the model to the device's external storage or place it in the app's `assets/models` folder (if supported by your current branch).
-3. Update the model path in the Settings UI inside the app to point to your downloaded model file.
+Whisk uses on-device LLMs via Google's LiteRT-LM runtime (`com.google.ai.edge.litertlm`). 
+To test the on-device AI features:
+1. Download `gemma-4-E2B-it-gpu.litertlm` from Hugging Face (`litert-community/gemma-4-E2B-it-litert-lm`).
+2. Place the file in the app's internal files directory (`/data/data/com.whisk/files/gemma-4-E2B-it-gpu.litertlm`) or use the in-app AI settings download action.
 
 ## Troubleshooting
 

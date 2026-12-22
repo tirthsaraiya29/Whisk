@@ -93,3 +93,19 @@ abstract class TaskDaoTestAdapter : TaskDao {
     override suspend fun getTaskByIdInVault(id: String, vaultId: String): TaskEntity? = getTaskById(id)
     override suspend fun deleteTasksByVaultId(vaultId: String): Int = 0
 }
+
+abstract class ChatDaoTestAdapter : com.whisk.data.local.ChatDao {
+    override fun getAllSessions(): Flow<List<com.whisk.data.local.ChatSessionEntity>> = flowOf(emptyList())
+    override suspend fun getSessionById(id: String): com.whisk.data.local.ChatSessionEntity? = null
+    override suspend fun insertSession(session: com.whisk.data.local.ChatSessionEntity) {}
+    override suspend fun deleteSessionById(id: String): Int = 0
+    override suspend fun deleteAllSessions(): Int = 0
+    override fun getMessagesForSession(sessionId: String): Flow<List<com.whisk.data.local.ChatMessageEntity>> = flowOf(emptyList())
+    override suspend fun getMessagesForSessionPaginated(sessionId: String, limit: Int, offset: Int): List<com.whisk.data.local.ChatMessageEntity> = emptyList()
+    override suspend fun getAllMessagesDirect(): List<com.whisk.data.local.ChatMessageEntity> = emptyList()
+    override suspend fun insertMessage(message: com.whisk.data.local.ChatMessageEntity) {}
+    override suspend fun insertMessages(messages: List<com.whisk.data.local.ChatMessageEntity>) {}
+    override suspend fun sanitizeInterruptedMessages(): Int = 0
+    override suspend fun updateMessageContentAndStatus(messageId: String, content: String, status: String): Int = 0
+    override suspend fun deleteMessagesForSession(sessionId: String): Int = 0
+}

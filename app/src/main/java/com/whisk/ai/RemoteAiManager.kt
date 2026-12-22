@@ -20,12 +20,12 @@ import java.util.concurrent.TimeUnit
 
 open class RemoteAiManager {
 
-    private val certificatePinner = CertificatePinner.Builder()
-        .add("api.openai.com", "sha256/Cua12II7MZbEHsOwMvD0/MXnQ+Y8Et2v/oxvYK50vFk=")
-        .add("openrouter.ai", "sha256/ELd2CUy1xHluSJlrnpGlGuYoGXcCzktGV+lXdRX4Ovk=")
-        .add("generativelanguage.googleapis.com", "sha256/4Ate169FdgaRIIYrIEqsJtDCzMmgxovjQrGl8jRHzd0=")
-        .add("api.anthropic.com", "sha256/QpqHLpYF7aGBvIWS0uXh4JZJImXrKQsT0I+2Iz9Li/c=")
-        .build()
+    // Note (F-01 remediation): Hardcoded leaf/intermediate SPKI pins for multi-tenant cloud AI endpoints
+    // (api.openai.com, openrouter.ai, generativelanguage.googleapis.com, api.anthropic.com) rotate frequently
+    // on CDN/edge infrastructure without notice, causing SSL certificate verification failures.
+    // Static CertificatePinner pins are retained for static release/content hosts (e.g., GitHub releases / HF),
+    // but omitted for cloud AI providers to rely on system trust store certificate verification.
+    private val certificatePinner = CertificatePinner.Builder().build()
 
     private val client = OkHttpClient.Builder()
         .certificatePinner(certificatePinner)
@@ -55,6 +55,9 @@ open class RemoteAiManager {
         try {
             when (config.providerType) {
                 AiProviderType.OPENAI, AiProviderType.OPENROUTER, AiProviderType.CUSTOM_HTTPS -> {
+                    if (config.providerType == AiProviderType.CUSTOM_HTTPS && config.customEndpoint.isBlank()) {
+                        return@withContext Pair(false, "[CUSTOM_HTTPS] Custom Endpoint URL is required in Settings.")
+                    }
                     val endpoint = if (config.providerType == AiProviderType.OPENROUTER) {
                         "https://openrouter.ai/api/v1/models"
                     } else config.customEndpoint.ifBlank {
@@ -94,7 +97,7 @@ open class RemoteAiManager {
                         .header("anthropic-version", "2023-06-01")
                     val body = """{"model":"claude-3-5-haiku-20241022","max_tokens":1,"messages":[{"role":"user","content":"hi"}]}""".toRequestBody("application/json".toMediaType())
                     client.newCall(requestBuilder.post(body).build()).execute().use { response ->
-                        if (response.isSuccessful || (response.code == 400)) {
+                        if (response.isSuccessful) {
                             Pair(true, "Anthropic API connected.")
                         } else {
                             val errBody = response.body.string()
@@ -109,9 +112,9 @@ open class RemoteAiManager {
         }
     }
 
-    open fun generateStream(prompt: String, contextText: String, config: AiConfig): Flow<String> = flow {
+    open fun generateStream(prompt: String, contextText: String, config: AiConfig): Flow<StreamEvent> = flow {
         if (config.apiKey.isBlank() && (config.providerType != AiProviderType.CUSTOM_HTTPS) && (config.providerType != AiProviderType.LOCAL_GEMMA)) {
-            emit("Error: API Key missing for ${config.providerType.name}.")
+            emit(StreamEvent.Error("API Key missing for ${config.providerType.name}."))
             return@flow
         }
 
@@ -129,15 +132,19 @@ open class RemoteAiManager {
                     generateAnthropicStream(prompt, fullSystemPrompt, config).collect { emit(it) }
                 }
                 else -> {
-                    emit("Error: ${config.providerType.name} is not configured for cloud streaming.")
+                    emit(StreamEvent.Error("${config.providerType.name} is not configured for cloud streaming."))
                 }
             }
         } catch (e: Exception) {
-            emit("Error connecting to ${config.providerType.name}: ${e.message}")
+            emit(StreamEvent.Error("Error connecting to ${config.providerType.name}: ${e.message}"))
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun generateOpenAiStream(prompt: String, systemPrompt: String, config: AiConfig): Flow<String> = flow {
+    private fun generateOpenAiStream(prompt: String, systemPrompt: String, config: AiConfig): Flow<StreamEvent> = flow {
+        if (config.providerType == AiProviderType.CUSTOM_HTTPS && config.customEndpoint.isBlank()) {
+            emit(StreamEvent.Error("[CUSTOM_HTTPS] Custom Endpoint URL is required in Settings."))
+            return@flow
+        }
         val endpoint = if (config.providerType == AiProviderType.OPENROUTER) {
             "https://openrouter.ai/api/v1/chat/completions"
         } else config.customEndpoint.ifBlank {
@@ -168,7 +175,7 @@ open class RemoteAiManager {
         client.newCall(requestBuilder.build()).execute().use { response ->
             if (!response.isSuccessful) {
                 val errBody = response.body.string()
-                emit(formatHttpError(config.providerType.name, response.code, errBody))
+                emit(StreamEvent.Error(formatHttpError(config.providerType.name, response.code, errBody), response.code))
                 return@flow
             }
 
@@ -186,7 +193,7 @@ open class RemoteAiManager {
                             val delta = choices.getJSONObject(0).optJSONObject("delta")
                             val content = delta?.optString("content", "") ?: ""
                             if (content.isNotEmpty()) {
-                                emit(content)
+                                emit(StreamEvent.Chunk(content))
                             }
                         }
                     } catch (_: Exception) {
@@ -197,7 +204,7 @@ open class RemoteAiManager {
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun generateGeminiStream(prompt: String, systemPrompt: String, config: AiConfig): Flow<String> = flow {
+    private fun generateGeminiStream(prompt: String, systemPrompt: String, config: AiConfig): Flow<StreamEvent> = flow {
         val model = config.selectedModel.ifBlank { "gemini-2.0-flash" }
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse"
 
@@ -238,7 +245,7 @@ open class RemoteAiManager {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val errBody = response.body.string()
-                emit(formatHttpError("Gemini", response.code, errBody))
+                emit(StreamEvent.Error(formatHttpError("Gemini", response.code, errBody), response.code))
                 return@flow
             }
 
@@ -258,7 +265,7 @@ open class RemoteAiManager {
                             if ((parts != null) && (parts.length() > 0)) {
                                 val text = parts.getJSONObject(0).optString("text", "")
                                 if (text.isNotEmpty()) {
-                                    emit(text)
+                                    emit(StreamEvent.Chunk(text))
                                 }
                             }
                         }
@@ -270,7 +277,7 @@ open class RemoteAiManager {
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun generateAnthropicStream(prompt: String, systemPrompt: String, config: AiConfig): Flow<String> = flow {
+    private fun generateAnthropicStream(prompt: String, systemPrompt: String, config: AiConfig): Flow<StreamEvent> = flow {
         val url = "https://api.anthropic.com/v1/messages"
         val model = config.selectedModel.ifBlank { "claude-3-5-haiku-20241022" }
 
@@ -298,7 +305,7 @@ open class RemoteAiManager {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val errBody = response.body.string()
-                emit(formatHttpError("Anthropic", response.code, errBody))
+                emit(StreamEvent.Error(formatHttpError("Anthropic", response.code, errBody), response.code))
                 return@flow
             }
 
@@ -315,7 +322,7 @@ open class RemoteAiManager {
                             val delta = json.optJSONObject("delta")
                             val text = delta?.optString("text", "") ?: ""
                             if (text.isNotEmpty()) {
-                                emit(text)
+                                emit(StreamEvent.Chunk(text))
                             }
                         }
                     } catch (_: Exception) {

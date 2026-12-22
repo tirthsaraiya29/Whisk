@@ -739,6 +739,7 @@ fun RenderMarkdownPreview(
     val primaryColor = MaterialTheme.colorScheme.primary
     val onSurfaceColor = MaterialTheme.colorScheme.onSurface
     val codeBgColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     val lines = body.lines()
     var i = 0
@@ -872,7 +873,12 @@ fun RenderMarkdownPreview(
                 }
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
                     val bulletText = trimmed.removePrefix("- ").removePrefix("* ").trim()
-                    Row(modifier = Modifier.padding(vertical = 2.dp, horizontal = 4.dp), verticalAlignment = Alignment.Top) {
+                    val leadingSpaces = line.takeWhile { it.isWhitespace() }.length
+                    val indentDp = (leadingSpaces / 2 * 12).dp
+                    Row(
+                        modifier = Modifier.padding(vertical = 2.dp).padding(start = 4.dp + indentDp, end = 4.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
                         Text(text = "•", style = MaterialTheme.typography.bodyLarge, color = primaryColor)
                         Spacer(modifier = Modifier.width(8.dp))
                         val annotatedText = MarkdownParser.parseInlineMarkdown(bulletText, primaryColor, onSurfaceColor, codeBgColor)
@@ -880,8 +886,16 @@ fun RenderMarkdownPreview(
                             text = annotatedText,
                             style = MaterialTheme.typography.bodyLarge.copy(color = onSurfaceColor),
                             onClick = { offset ->
-                                annotatedText.getStringAnnotations(tag = "NOTE_LINK", start = offset, end = offset)
-                                    .firstOrNull()?.let { annotation -> onLinkClick(annotation.item) }
+                                annotatedText.getStringAnnotations(start = offset, end = offset).firstOrNull()?.let { annotation ->
+                                    when (annotation.tag) {
+                                        "NOTE_LINK" -> onLinkClick(annotation.item)
+                                        "URL_LINK" -> {
+                                            try {
+                                                uriHandler.openUri(annotation.item)
+                                            } catch (_: Exception) {}
+                                        }
+                                    }
+                                }
                             },
                         )
                     }
@@ -892,8 +906,16 @@ fun RenderMarkdownPreview(
                         text = annotatedText,
                         style = MaterialTheme.typography.bodyLarge.copy(color = onSurfaceColor),
                         onClick = { offset ->
-                            annotatedText.getStringAnnotations(tag = "NOTE_LINK", start = offset, end = offset)
-                                .firstOrNull()?.let { annotation -> onLinkClick(annotation.item) }
+                            annotatedText.getStringAnnotations(start = offset, end = offset).firstOrNull()?.let { annotation ->
+                                when (annotation.tag) {
+                                    "NOTE_LINK" -> onLinkClick(annotation.item)
+                                    "URL_LINK" -> {
+                                        try {
+                                            uriHandler.openUri(annotation.item)
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+                            }
                         },
                         modifier = Modifier.padding(vertical = 2.dp),
                     )

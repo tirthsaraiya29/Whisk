@@ -117,7 +117,7 @@ fun LinkPreviewCard(
                         Text(
                             text = "+ CREATE OBJECT",
                             fontFamily = DotMatrixFontFamily,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                         )
@@ -133,7 +133,7 @@ fun LinkPreviewCard(
                         Text(
                             text = "OPEN OBJECT",
                             fontFamily = DotMatrixFontFamily,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimary,
                         )

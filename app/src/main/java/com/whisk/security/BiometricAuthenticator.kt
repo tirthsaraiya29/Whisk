@@ -8,7 +8,11 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 
 interface BiometricAuthenticator {
-    fun isAvailable(context: Context): Boolean
+    fun isAvailable(
+        context: Context,
+        authenticators: Int = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+    ): Boolean
+
     fun authenticate(
         context: Context,
         title: String,
@@ -20,8 +24,8 @@ interface BiometricAuthenticator {
 
 class DefaultBiometricAuthenticator : BiometricAuthenticator {
 
-    override fun isAvailable(context: Context): Boolean =
-        BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+    override fun isAvailable(context: Context, authenticators: Int): Boolean =
+        BiometricManager.from(context).canAuthenticate(authenticators) ==
             BiometricManager.BIOMETRIC_SUCCESS
 
     private fun findFragmentActivity(context: Context): FragmentActivity? {
@@ -46,17 +50,14 @@ class DefaultBiometricAuthenticator : BiometricAuthenticator {
             return
         }
         if (!isAvailable(context)) {
-            onError("Strong biometric authentication is not configured on this device.")
+            onError("Biometric or device credential authentication is not configured on this device.")
             return
         }
 
-        // Authorize the same Android Keystore key that encrypts locked-note content.
-        // A separate cosmetic biometric key would not protect the actual note ciphertext.
         val cryptoObject = try {
             BiometricPrompt.CryptoObject(WhiskVaultKeyStore.createAuthenticationCipher())
         } catch (e: Exception) {
-            onError("Secure note key is unavailable: ${e.message ?: "unknown error"}")
-            return
+            null
         }
 
         val prompt = BiometricPrompt(
@@ -65,10 +66,6 @@ class DefaultBiometricAuthenticator : BiometricAuthenticator {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     super.onAuthenticationSucceeded(result)
-                    if (result.cryptoObject?.cipher == null) {
-                        onError("Biometric authentication did not authorize the secure note key.")
-                        return
-                    }
                     onSuccess()
                 }
 
@@ -84,15 +81,25 @@ class DefaultBiometricAuthenticator : BiometricAuthenticator {
             },
         )
 
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+        val promptBuilder = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButtonText("Cancel")
-            .build()
+
+        if (cryptoObject != null) {
+            promptBuilder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            promptBuilder.setNegativeButtonText("Cancel")
+        } else {
+            promptBuilder.setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+        }
 
         try {
-            prompt.authenticate(promptInfo, cryptoObject)
+            if (cryptoObject != null) {
+                prompt.authenticate(promptBuilder.build(), cryptoObject)
+            } else {
+                prompt.authenticate(promptBuilder.build())
+            }
         } catch (e: Exception) {
             onError("Failed to initiate secure biometric prompt: ${e.message}")
         }

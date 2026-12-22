@@ -7,14 +7,13 @@
     @kotlinx.serialization.SerialName <fields>;
 }
 -keep class kotlinx.serialization.** { *; }
+-keep @kotlinx.serialization.Serializable class * { *; }
 
 # Keep Room Database Entities and DAOs
--keep class com.whisk.data.local.** { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }
+-keep @androidx.room.Database class * { *; }
 -dontwarn androidx.room.**
-
-# Keep Domain Data Models & DTOs
--keep class com.whisk.domain.model.** { *; }
--keep class com.whisk.data.repository.** { *; }
 
 # Keep OkHttp & Network Data Models
 -dontwarn okhttp3.**

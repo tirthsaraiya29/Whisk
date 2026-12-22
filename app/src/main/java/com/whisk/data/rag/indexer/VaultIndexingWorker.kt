@@ -17,16 +17,14 @@ class VaultIndexingWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            val db = WhiskDatabase.getDatabase(applicationContext)
+            val app = applicationContext as? com.whisk.WhiskApplication
+            val db = app?.database ?: WhiskDatabase.getDatabase(applicationContext)
             val noteDao = db.noteDao()
             val relationshipDao = db.relationshipDao()
-            val chunkDao = db.documentChunkDao()
-            val vectorDao = db.embeddingVectorDao()
-            val indexingStateDao = db.indexingStateDao()
 
-            val vectorRepository = VectorRepository(chunkDao, vectorDao)
-            val indexingRepository = IndexingRepository(indexingStateDao, chunkDao)
-            val embeddingModelManager = EmbeddingModelManager(applicationContext)
+            val vectorRepository = app?.vectorRepository ?: VectorRepository(db.documentChunkDao(), db.embeddingVectorDao(), db)
+            val indexingRepository = app?.indexingRepository ?: IndexingRepository(db.indexingStateDao(), db.documentChunkDao())
+            val embeddingModelManager = app?.embeddingModelManager ?: EmbeddingModelManager(applicationContext)
 
             val indexer = DocumentIndexer(
                 noteDao = noteDao,

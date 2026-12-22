@@ -82,8 +82,92 @@ import androidx.compose.ui.unit.sp
 import com.whisk.domain.model.Note
 import com.whisk.ui.theme.VercelMonoFontFamily
 
+import androidx.compose.runtime.saveable.rememberSaveable
+
 enum class EnhancedEditorMode {
     EDIT, PREVIEW, SPLIT, READING
+}
+
+fun handleTextChangeWithSmartLists(
+    newValue: TextFieldValue,
+    oldValue: TextFieldValue,
+    onBodyChange: (String) -> Unit,
+    updateState: (TextFieldValue) -> Unit,
+) {
+    val newText = newValue.text
+    val oldText = oldValue.text
+    val selection = newValue.selection
+
+    if (newText.length == oldText.length + 1 &&
+        selection.start > 0 &&
+        newText[selection.start - 1] == '\n'
+    ) {
+        val cursorIndex = selection.start
+        val lineStart = newText.lastIndexOf('\n', cursorIndex - 2) + 1
+        val previousLine = newText.substring(lineStart, cursorIndex - 1)
+
+        val taskMatch = Regex("^(\\s*)-\\s*\\[([ xX])\\]\\s*(.*)$").find(previousLine)
+        val bulletMatch = Regex("^(\\s*)([-*])\\s*(.*)$").find(previousLine)
+        val numMatch = Regex("^(\\s*)(\\d+)\\.\\s*(.*)$").find(previousLine)
+
+        if (taskMatch != null) {
+            val indent = taskMatch.groupValues[1]
+            val content = taskMatch.groupValues[3]
+            if (content.isBlank()) {
+                val fixedText = newText.substring(0, lineStart) + newText.substring(cursorIndex)
+                val fixedTfv = TextFieldValue(text = fixedText, selection = TextRange(lineStart))
+                updateState(fixedTfv)
+                onBodyChange(fixedText)
+                return
+            } else {
+                val prefix = "$indent- [ ] "
+                val fixedText = newText.substring(0, cursorIndex) + prefix + newText.substring(cursorIndex)
+                val fixedTfv = TextFieldValue(text = fixedText, selection = TextRange(cursorIndex + prefix.length))
+                updateState(fixedTfv)
+                onBodyChange(fixedText)
+                return
+            }
+        } else if (bulletMatch != null) {
+            val indent = bulletMatch.groupValues[1]
+            val bulletChar = bulletMatch.groupValues[2]
+            val content = bulletMatch.groupValues[3]
+            if (content.isBlank()) {
+                val fixedText = newText.substring(0, lineStart) + newText.substring(cursorIndex)
+                val fixedTfv = TextFieldValue(text = fixedText, selection = TextRange(lineStart))
+                updateState(fixedTfv)
+                onBodyChange(fixedText)
+                return
+            } else {
+                val prefix = "$indent$bulletChar "
+                val fixedText = newText.substring(0, cursorIndex) + prefix + newText.substring(cursorIndex)
+                val fixedTfv = TextFieldValue(text = fixedText, selection = TextRange(cursorIndex + prefix.length))
+                updateState(fixedTfv)
+                onBodyChange(fixedText)
+                return
+            }
+        } else if (numMatch != null) {
+            val indent = numMatch.groupValues[1]
+            val nextNum = (numMatch.groupValues[2].toIntOrNull() ?: 1) + 1
+            val content = numMatch.groupValues[3]
+            if (content.isBlank()) {
+                val fixedText = newText.substring(0, lineStart) + newText.substring(cursorIndex)
+                val fixedTfv = TextFieldValue(text = fixedText, selection = TextRange(lineStart))
+                updateState(fixedTfv)
+                onBodyChange(fixedText)
+                return
+            } else {
+                val prefix = "$indent$nextNum. "
+                val fixedText = newText.substring(0, cursorIndex) + prefix + newText.substring(cursorIndex)
+                val fixedTfv = TextFieldValue(text = fixedText, selection = TextRange(cursorIndex + prefix.length))
+                updateState(fixedTfv)
+                onBodyChange(fixedText)
+                return
+            }
+        }
+    }
+
+    updateState(newValue)
+    onBodyChange(newText)
 }
 
 enum class EnhancedEditorTheme {
@@ -193,7 +277,7 @@ fun EnhancedMarkdownEditor(
     var mode by remember { mutableStateOf(EnhancedEditorMode.EDIT) }
     var showOutlineSheet by remember { mutableStateOf(false) }
 
-    var textFieldValue by remember {
+    var textFieldValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(text = body, selection = TextRange(body.length)))
     }
 
@@ -472,10 +556,10 @@ fun EnhancedMarkdownEditor(
                 EnhancedEditorMode.EDIT -> {
                     OutlinedTextField(
                         value = textFieldValue,
-                        onValueChange = {
-                            textFieldValue = it
-                            onBodyChange(it.text)
+                        onValueChange = { newValue ->
+                            handleTextChangeWithSmartLists(newValue, textFieldValue, onBodyChange) { tfv -> textFieldValue = tfv }
                         },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(16.dp),
@@ -501,6 +585,7 @@ fun EnhancedMarkdownEditor(
                         RenderMarkdownPreview(
                             body = body,
                             onLinkClick = onLinkClick,
+                            onBodyChange = onBodyChange,
                         )
                     }
                 }
@@ -514,10 +599,10 @@ fun EnhancedMarkdownEditor(
                         ) {
                             OutlinedTextField(
                                 value = textFieldValue,
-                                onValueChange = {
-                                    textFieldValue = it
-                                    onBodyChange(it.text)
+                                onValueChange = { newValue ->
+                                    handleTextChangeWithSmartLists(newValue, textFieldValue, onBodyChange) { tfv -> textFieldValue = tfv }
                                 },
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(12.dp),
@@ -548,6 +633,7 @@ fun EnhancedMarkdownEditor(
                             RenderMarkdownPreview(
                                 body = body,
                                 onLinkClick = onLinkClick,
+                                onBodyChange = onBodyChange,
                             )
                         }
                     }

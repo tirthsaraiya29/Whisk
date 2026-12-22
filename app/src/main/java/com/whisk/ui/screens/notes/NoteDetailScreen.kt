@@ -228,6 +228,7 @@ fun NoteDetailScreen(
                                             Toast.makeText(context, "Strong biometric authentication is unavailable", Toast.LENGTH_SHORT).show()
                                         }
                                     } else if (com.whisk.security.BiometricAuthHelper.isBiometricAvailable(context)) {
+                                        Toast.makeText(context, "Note: Enrolling new biometrics or changing lock screen credentials can affect key availability.", Toast.LENGTH_LONG).show()
                                         com.whisk.security.BiometricAuthHelper.promptBiometricAuth(
                                             context = context,
                                             onSuccess = onToggleBiometricLock,

@@ -15,7 +15,7 @@ class BiometricAuthTest {
     @Test
     fun testAuthenticatorFailClosedWhenBiometricUnavailable() {
         val fakeAuthenticator = object : BiometricAuthenticator {
-            override fun isAvailable(context: Context): Boolean = false
+            override fun isAvailable(context: Context, authenticators: Int): Boolean = false
             override fun authenticate(
                 context: Context,
                 title: String,
@@ -50,7 +50,7 @@ class BiometricAuthTest {
     @Test
     fun testAuthenticatorInvokesSuccessOnlyWhenCallbackSucceeds() {
         val fakeAuthenticator = object : BiometricAuthenticator {
-            override fun isAvailable(context: Context): Boolean = true
+            override fun isAvailable(context: Context, authenticators: Int): Boolean = true
             override fun authenticate(
                 context: Context,
                 title: String,

@@ -6,6 +6,9 @@ import com.whisk.data.local.FolderDao
 import com.whisk.data.local.FolderEntity
 import com.whisk.data.local.NoteDao
 import com.whisk.data.local.NoteEntity
+import com.whisk.data.local.NotePropertyValueEntity
+import com.whisk.data.local.PropertyDao
+import com.whisk.data.local.PropertyDefinitionEntity
 import com.whisk.data.local.TaskDao
 import com.whisk.data.local.TaskEntity
 import kotlinx.coroutines.flow.Flow
@@ -92,6 +95,38 @@ abstract class TaskDaoTestAdapter : TaskDao {
     override fun getAllTasksByVaultId(vaultId: String): Flow<List<TaskEntity>> = getAllTasks()
     override suspend fun getTaskByIdInVault(id: String, vaultId: String): TaskEntity? = getTaskById(id)
     override suspend fun deleteTasksByVaultId(vaultId: String): Int = 0
+}
+
+abstract class PropertyDaoTestAdapter : PropertyDao {
+    override fun getAllPropertyDefinitions(): Flow<List<PropertyDefinitionEntity>> = flowOf(emptyList())
+    override fun getNonArchivedPropertyDefinitions(): Flow<List<PropertyDefinitionEntity>> = flowOf(emptyList())
+    override suspend fun getPropertyDefinitionById(id: String): PropertyDefinitionEntity? = null
+    override suspend fun getPropertyDefinitionByName(name: String): PropertyDefinitionEntity? = null
+    override suspend fun getAllPropertyDefinitionsDirect(): List<PropertyDefinitionEntity> = emptyList()
+    override suspend fun insertPropertyDefinition(entity: PropertyDefinitionEntity) {}
+    override suspend fun updatePropertyDefinition(entity: PropertyDefinitionEntity) {}
+    override suspend fun deletePropertyDefinitionById(id: String): Int = 0
+    override fun getPropertyValuesForNote(noteId: String): Flow<List<NotePropertyValueEntity>> = flowOf(emptyList())
+    override suspend fun getPropertyValuesForNoteDirect(noteId: String): List<NotePropertyValueEntity> = emptyList()
+    override suspend fun getNotePropertyValue(noteId: String, propertyDefinitionId: String): NotePropertyValueEntity? = null
+    override suspend fun getAllNotePropertyValuesDirect(): List<NotePropertyValueEntity> = emptyList()
+    override suspend fun insertNotePropertyValue(entity: NotePropertyValueEntity) {}
+    override suspend fun deleteNotePropertyValue(noteId: String, propertyDefinitionId: String): Int = 0
+    override suspend fun deletePropertyValuesForProperty(propertyDefinitionId: String): Int = 0
+    override suspend fun getNoteIdsMatchingTextEquals(propId: String, targetValue: String): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingTextNotEquals(propId: String, targetValue: String): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingTextContains(propId: String, targetValue: String): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingDateBefore(propId: String, targetValue: String): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingDateAfter(propId: String, targetValue: String): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingNumberEquals(propId: String, targetValue: Double): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingNumberNotEquals(propId: String, targetValue: Double): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingNumberGreaterThan(propId: String, targetValue: Double): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingNumberLessThan(propId: String, targetValue: Double): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingBooleanEquals(propId: String, targetValue: Boolean): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingMultiSelectContains(propId: String, targetValue: String): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingIsNotEmpty(propId: String): List<String> = emptyList()
+    override suspend fun getNoteIdsMatchingIsEmpty(propId: String): List<String> = emptyList()
+    override suspend fun deletePropertyValuesByVaultId(vaultId: String): Int = 0
 }
 
 abstract class ChatDaoTestAdapter : com.whisk.data.local.ChatDao {

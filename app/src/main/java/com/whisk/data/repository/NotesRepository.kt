@@ -102,7 +102,7 @@ class NotesRepository(
 
     suspend fun duplicateNote(noteId: String): Note? {
         val original = getNoteById(noteId, revealLockedContent = false) ?: return null
-        if (original.isLocked) {
+        if (isLockedNote(original)) {
             // Reject duplicating a locked note to prevent creating an empty duplicate (F-12)
             return null
         }

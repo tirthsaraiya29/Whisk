@@ -26,11 +26,15 @@ class TaskAlarmReceiver : BroadcastReceiver() {
 
         if (action == ACTION_COMPLETE_TASK) {
             CoroutineScope(Dispatchers.IO).launch {
-                val db = WhiskDatabase.getDatabase(context)
+                val app = context.applicationContext as? com.whisk.WhiskApplication
+                val db = app?.database ?: WhiskDatabase.getDatabase(context)
                 val task = db.taskDao().getTaskById(taskId)
                 if (task != null) {
                     val note = db.noteDao().getNoteById(task.noteId)
-                    if (note != null && !note.isLocked) {
+                    val targetVaultId = intent.getStringExtra(EXTRA_VAULT_ID)
+                    val activeVaultId = app?.multiVaultManager?.activeVault?.value?.id
+                    val isVaultMatching = targetVaultId == null || activeVaultId == null || targetVaultId == activeVaultId
+                    if (note != null && !note.isLocked && isVaultMatching) {
                         val lines = note.body.lines().toMutableList()
                         if (task.lineNumber in 1..lines.size) {
                             val lineIdx = task.lineNumber - 1

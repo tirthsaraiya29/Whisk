@@ -165,7 +165,7 @@ fun MinimalTopBar(
                         Text(
                             text = "⌘K",
                             fontFamily = VercelMonoFontFamily,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )

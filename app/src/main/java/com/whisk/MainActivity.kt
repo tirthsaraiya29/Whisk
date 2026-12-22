@@ -221,27 +221,19 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         checkAndRequestNotificationPermission()
 
-        // Initialize Application Dependencies
-        database = WhiskDatabase.getDatabase(this)
-        preferencesManager = PreferencesManager(this)
-        multiVaultManager = EnhancedMultiVaultManager(preferencesManager)
-        val secureStorageManager = com.whisk.data.local.SecureStorageManager(this)
+        val app = application as WhiskApplication
 
-        val taskSchedulerManager = com.whisk.tasks.TaskSchedulerManager(this)
-
-        vectorRepository = VectorRepository(database.documentChunkDao(), database.embeddingVectorDao(), database)
-        indexingRepository = IndexingRepository(database.indexingStateDao(), database.documentChunkDao())
-        embeddingModelManager = EmbeddingModelManager(this)
-
-        notesRepository = NotesRepository(
-            database.noteDao(),
-            database.folderDao(),
-            database.taskDao(),
-            vectorRepository,
-            indexingRepository,
-            taskSchedulerManager,
-            multiVaultManager,
-        )
+        // Retrieve Core Singletons from WhiskApplication
+        database = app.database
+        preferencesManager = app.preferencesManager
+        multiVaultManager = app.multiVaultManager
+        val secureStorageManager = app.secureStorageManager
+        val taskSchedulerManager = app.taskSchedulerManager
+        vectorRepository = app.vectorRepository
+        indexingRepository = app.indexingRepository
+        embeddingModelManager = app.embeddingModelManager
+        notesRepository = app.notesRepository
+        localGemmaManager = app.localGemmaManager
 
         propertyRepository = PropertyRepository(
             database.propertyDao(),
@@ -288,7 +280,6 @@ class MainActivity : FragmentActivity() {
             database.taskDao(),
             multiVaultManager.activeVault.map { if (it == null || it.isLocked) "__vault_locked__" else it.id },
         )
-        localGemmaManager = LocalGemmaManager(this)
         remoteAiManager = RemoteAiManager()
 
         val knowledgeAnalysisEngine = com.whisk.domain.rag.intelligence.KnowledgeAnalysisEngine(
